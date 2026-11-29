@@ -4622,6 +4622,13 @@ body.side-tv-window {
   .dock .dock-btn.icon-only .dock-word {
     display: none;
   }
+  /* Disconnect, an X: the same size as the icon buttons beside it (Kaalob) */
+  .dock .dock-btn.leave {
+    display: inline-grid;
+    place-items: center;
+    min-width: 56px;
+    padding: 0 14px;
+  }
   /* mic and camera: off is red. Stream, Share and Attention are not "off", only not in use. */
   .dock .dock-btn.icon-only.onoff[aria-pressed="false"] {
     border-color: color-mix(in srgb, var(--red) 45%, var(--line-2));
