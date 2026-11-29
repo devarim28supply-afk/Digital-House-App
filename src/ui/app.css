@@ -4622,6 +4622,19 @@ body.side-tv-window {
   .dock .dock-btn.icon-only .dock-word {
     display: none;
   }
+  /* The mouse left cozycave (data/mouseAway.ts): the buttons slide down out of the way, together, and the
+     tiles take their room; back in from the bottom when the mouse is over the page again (Kaalob). */
+  .voice .dock:not(.hidden) {
+    max-height: 240px;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), max-height 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s;
+  }
+  html[data-mouse-away] .voice .dock:not(.hidden) {
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateY(100%);
+    pointer-events: none;
+  }
   /* Disconnect, an X: the same size as the icon buttons beside it (Kaalob) */
   .dock .dock-btn.leave {
     display: inline-grid;
