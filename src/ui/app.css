@@ -1478,6 +1478,12 @@
   color: var(--red);
 }
 
+/* Disconnect is an X (Kaalob): a little bigger than the words on the other buttons */
+.dock-btn.leave .dock-full {
+  font-size: 18px;
+  line-height: 1;
+}
+
 /* Phone shows an icon and a short word. Desktop keeps the full label. */
 .dock-glyph,
 .dock-word {
