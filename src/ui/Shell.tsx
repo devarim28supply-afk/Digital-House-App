@@ -856,32 +856,9 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
     if (Object.keys(all).length) askedFirst = false;
   });
   const [dismissedCalls, setDismissedCalls] = createSignal(new Set<string>());
-  const incomingCalls = createMemo<IncomingCall[]>(() => {
-    const out: IncomingCall[] = [];
-    const here = call();
-    for (const [uid, p] of presence()) {
-      const c = p.calling;
-      if (!c || uid === props.uid || now() - p.lastSeen > ONLINE_WINDOW_MS) continue;
-      const sv = servers().find((x) => x.id === c.serverId);
-      if (!sv || (here?.serverId === c.serverId && here.channel.id === c.channelId)) continue;
-      const key = `${uid}:${c.at}`;
-      if (dismissedCalls().has(key)) continue;
-      // someone joining a server's videochat tells nobody (Kaalob): only a call to you does
-      if (!isDm(sv)) continue;
-      const prof = profiles().get(uid);
-      out.push({
-        key,
-        serverId: c.serverId,
-        channelId: c.channelId,
-        name: nameOf(uid),
-        face: faceStyle(prof),
-        faceText: faceText(prof, nameOf(uid)),
-        line: "is calling you",
-        ringing: !dnd(),
-      });
-    }
-    return out;
-  });
+  // No calling popup, ever (Kaalob, 2026-11-29): someone joining or sitting in a videochat, in a DM or a
+  // server, is not calling anyone. People see who is in a videochat in the channel list.
+  const incomingCalls = (): IncomingCall[] => [];
   const [pendingAnswer, setPendingAnswer] = createSignal<{ serverId: string; channelId: string } | undefined>();
   function answerCall(c: { key: string; serverId: string; channelId: string }) {
     setDismissedCalls((prev) => new Set(prev).add(c.key));
