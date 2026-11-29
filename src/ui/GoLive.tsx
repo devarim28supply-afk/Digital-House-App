@@ -21,7 +21,7 @@ export const goLiveSize = (quality: GoLivePick["quality"]) =>
 
 /** Enough for a sharp picture at that size and speed (the desktop app's numbers, lib/ui/go_live.dart). */
 export const goLiveBitrate = (pick: Pick<GoLivePick, "quality" | "fps">) =>
-  Math.round((pick.quality === "1080" ? 6000 : pick.quality === "source" ? 10000 : 3000) * (pick.fps >= 60 ? 1 : pick.fps >= 30 ? 0.75 : 0.5) * 1000);
+  Math.round((pick.quality === "1080" ? 6000 : pick.quality === "source" ? 10000 : 2700) * (pick.fps >= 60 ? 1 : pick.fps >= 30 ? 0.75 : 0.5) * 1000);
 
 const isObs = (name: string) => /\bobs\b/i.test(name);
 const isCable = (name: string) => /cable output|vb-audio virtual cable/i.test(name);
@@ -49,8 +49,8 @@ function GoLiveBody(props: { onClose: () => void; onGo: (pick: GoLivePick) => vo
   const [picked, setPicked] = createSignal("");
   /** undefined = the usual for what is picked */
   const [sound, setSound] = createSignal<string | undefined>();
-  const [quality, setQuality] = createSignal<GoLivePick["quality"]>("1080");
-  const [fps, setFps] = createSignal<GoLivePick["fps"]>(60);
+  const [quality, setQuality] = createSignal<GoLivePick["quality"]>("720");
+  const [fps, setFps] = createSignal<GoLivePick["fps"]>(30);
   const [refreshing, setRefreshing] = createSignal(false);
 
   /** `ask`: the browser hides camera names until it has allowed a camera once, so ask for one. */

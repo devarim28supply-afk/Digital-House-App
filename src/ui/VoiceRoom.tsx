@@ -180,15 +180,15 @@ function phoneCameraCapture(loose = false): VideoCaptureOptions | undefined {
       aspectRatio: loose ? { ideal: PHONE_ASPECT_WIDE } : { exact: PHONE_ASPECT_WIDE },
       resizeMode: "crop-and-scale",
       resolution: {
-        width: { ideal: loose ? 1280 : 1920 } as unknown as number,
-        height: { ideal: loose ? 720 : 1080 } as unknown as number,
+        width: { ideal: 1280 } as unknown as number,
+        height: { ideal: 720 } as unknown as number,
         frameRate: { ideal: 30, max: 30 } as unknown as number,
       },
     } as VideoCaptureOptions;
   }
   const wide = phoneLandscape();
-  const short = loose ? 720 : 1080;
-  const long = loose ? 1280 : 1920;
+  const short = 720;
+  const long = 1280;
   return {
     aspectRatio: loose ? { ideal: phoneAspect() } : { exact: phoneAspect() },
     resizeMode: "crop-and-scale",
@@ -207,7 +207,7 @@ const STREAM_CAM_PUBLISH: TrackPublishOptions = {
   videoEncoding: { maxBitrate: 700_000, maxFramerate: 30, priority: "low" },
 };
 // Stream mode is one capture. A small copy goes with it for the LIVE tile previews.
-const STREAM_SIZE = { width: 1920, height: 1080, maxBitrate: 3_000_000, layers: [VideoPresets.h360] };
+const STREAM_SIZE = { width: 1280, height: 720, maxBitrate: 2_000_000, layers: [VideoPresets.h360] };
 // Attention (Kaalob, Deaf-first): your tile strobes white for everyone, 3 s.
 const ATTENTION_TOPIC = "attention";
 // A phone held sideways shows the Living Room edge to edge: the camera comes closer until the walls fill the panel.
@@ -614,6 +614,31 @@ export function VoiceRoom(props: {
     onCleanup(() => {
       window.clearInterval(timer);
       box.remove();
+    });
+  });
+  // The wall watches without LiveKit's data saver (see join), so it would download every video even
+  // while its page is hidden. Hidden: other people's video is not downloaded until the page is back.
+  createEffect(() => {
+    const r = room();
+    if (!r || !props.viewOnly) return;
+    const paused = new Set<string>();
+    const check = () => {
+      const away = document.hidden;
+      for (const p of r.remoteParticipants.values()) {
+        for (const pub of p.videoTrackPublications.values()) {
+          if (away && pub.isSubscribed) {
+            paused.add(pub.trackSid);
+            pub.setSubscribed(false);
+          } else if (!away && paused.has(pub.trackSid)) pub.setSubscribed(true);
+        }
+      }
+      if (!away) paused.clear();
+    };
+    const timer = window.setInterval(check, 2000);
+    document.addEventListener("visibilitychange", check);
+    onCleanup(() => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
     });
   });
   // A phone screen that dims or locks mid-call stops the camera: keep it awake while the call is up,
@@ -1072,7 +1097,7 @@ export function VoiceRoom(props: {
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: device.deviceId }, frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { deviceId: { exact: device.deviceId }, frameRate: { ideal: 30 }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
       media = stream.getVideoTracks()[0];
@@ -1080,7 +1105,8 @@ export function VoiceRoom(props: {
       media.contentHint = "motion";
       // OBS closed, or its Virtual Camera stopped: it comes off the TV
       media.addEventListener("ended", () => void stopTvObs());
-      tvObsPub = await me.publishTrack(media, { name: TV_OBS, source: Track.Source.Unknown, simulcast: false });
+      // the sidebar TV is small: a 360p copy goes with it, so it downloads that and not the whole picture
+      tvObsPub = await me.publishTrack(media, { name: TV_OBS, source: Track.Source.Unknown, simulcast: true, videoSimulcastLayers: [VideoPresets.h360] });
       // its sound with it, automatically: the TVs play it (each with its own speaker button)
       tvObsAudioPub = await publishObsSound(me, TV_OBS_AUDIO);
     } catch (err) {
@@ -1213,11 +1239,14 @@ export function VoiceRoom(props: {
       video.addEventListener("ended", () => void stopSlot(slot));
       const encoding = { maxBitrate: goLiveBitrate(pick), maxFramerate: pick.fps };
       const first = slot === "screen1";
+      // with a small 360p copy beside it: small tiles and previews download that, not the whole picture
+      // (LiveKit bills every gigabyte viewers download)
+      const small = [VideoPresets.h360];
       const pub = await me.publishTrack(
         video,
         first
-          ? { source: Track.Source.ScreenShare, simulcast: false, videoEncoding: encoding, screenShareEncoding: encoding }
-          : { name: slot, source: Track.Source.Unknown, simulcast: false, videoEncoding: encoding },
+          ? { source: Track.Source.ScreenShare, simulcast: true, videoEncoding: encoding, screenShareEncoding: encoding, screenShareSimulcastLayers: small }
+          : { name: slot, source: Track.Source.Unknown, simulcast: true, videoEncoding: encoding, videoSimulcastLayers: small },
       );
       const surface = pick.kind === "device" ? "" : ((video.getSettings() as { displaySurface?: string }).displaySurface ?? "");
       nameSlot(slot, pick.kind === "device" ? pick.name : surface === "browser" ? "tab" : surface === "window" ? "window" : surface === "monitor" ? "screen" : pick.name);
