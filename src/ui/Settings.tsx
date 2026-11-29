@@ -426,7 +426,9 @@ export function Settings(props: {
                   <div class="dock">
                     <button type="button" class="dock-btn" tabIndex={-1}>Share</button>
                     <button type="button" class="dock-btn" aria-pressed="true" tabIndex={-1}>Camera</button>
-                    <button type="button" class="dock-btn leave" tabIndex={-1}>Disconnect</button>
+                    <button type="button" class="dock-btn leave" tabIndex={-1}>
+                      <span class="dock-full">✕</span>
+                    </button>
                   </div>
                 </div>
                 <div class="look-parts">

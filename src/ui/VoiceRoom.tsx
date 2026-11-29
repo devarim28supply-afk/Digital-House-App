@@ -3279,8 +3279,9 @@ export function VoiceRoom(props: {
               Room view
             </button>
           </Show>
-          <button type="button" class="dock-btn leave" onClick={() => (props.onLeave ? props.onLeave() : leave())}>
-            <DockFace kind="leave" word="Leave" full="Disconnect" />
+          {/* an X, not the word (Kaalob); "Disconnect" shows on hover. A phone keeps its icon and "Leave". */}
+          <button type="button" class="dock-btn leave" title="Disconnect" aria-label="Disconnect" onClick={() => (props.onLeave ? props.onLeave() : leave())}>
+            <DockFace kind="leave" word="Leave" full="✕" />
           </button>
         </div>
         <GoLiveDialog open={goLiveOpen()} onClose={() => setGoLiveOpen(false)} onGo={(pick) => void goLive(pick)} />
