@@ -326,10 +326,44 @@ export const LIVING_ROOM_TILE: Omit<Channel, "id" | "position"> = {
   roomKey: "darkwood-living-room",
 };
 
+/**
+ * Virtual Space (Kaalob 2026-12-02): the Backrooms house from CamDisplay
+ * (backrooms2: chess corner, pool table, garage, wall TV) inside the tile,
+ * walked around as MetaPhysical with your webcam face, named by your
+ * cozycave name. Digital House only. SpacePane.tsx shows it and hands it a
+ * LiveKit pass (api/dh-token.ts space: true).
+ */
+const VIRTUAL_SPACE_IMAGE = "/virtual-space-tile.jpg";
+export const VIRTUAL_SPACE_TILE: Omit<Channel, "id" | "position"> = {
+  name: "Virtual Space",
+  kind: "room",
+  image: VIRTUAL_SPACE_IMAGE,
+  roomKey: "virtual-space",
+};
+export const isVirtualSpace = (c: Pick<Channel, "roomKey">) => c.roomKey === VIRTUAL_SPACE_TILE.roomKey;
+/** Where Virtual Space is served: CamDisplay's dev server on this PC, room3d on Vercel everywhere else. */
+const SPACE_LOCAL = "http://localhost:5190/mtg/?type=mtg&env=backrooms2&embed=cozycave";
+const SPACE_LIVE = "https://room3d-gold.vercel.app/?type=mtg&env=backrooms2&embed=cozycave";
+export function spaceUrl() {
+  return ON_THIS_PC() ? SPACE_LOCAL : SPACE_LIVE;
+}
+/**
+ * The Virtual Space tile before its HOME_TILES entry has been written: the
+ * home server's list gets it here, under Private Movie Theatre, so it shows
+ * at once. No-op once the stored tile is there.
+ */
+export function withLocalSpace(list: Channel[], home: boolean): Channel[] {
+  if (!home || !spaceUrl() || list.some(isVirtualSpace)) return list;
+  const after = list.find((c) => c.roomKey === LIVING_ROOM_TILE.roomKey) ?? list.find((c) => c.roomKey === LIVING_TILE.roomKey);
+  const position = after ? after.position + 0.5 : Math.min(0, ...list.map((c) => c.position)) - 1;
+  return [...list, { id: VIRTUAL_SPACE_TILE.roomKey!, ...VIRTUAL_SPACE_TILE, position }].sort((a, b) => a.position - b.position);
+}
+
 /** A tile's picture as shown: a built-in tile always shows its own picture, whatever is stored. */
 export function tileImage(c: Pick<Channel, "roomKey" | "image">) {
   if (c.roomKey === "gestr-living" || c.roomKey === "darkwood-node-lounge") return NODE_LOUNGE_IMAGE;
   if (c.roomKey === "darkwood-living-room") return MOVIE_THEATRE_IMAGE;
+  if (c.roomKey === "virtual-space") return VIRTUAL_SPACE_IMAGE;
   return c.image;
 }
 
@@ -337,6 +371,7 @@ export function tileImage(c: Pick<Channel, "roomKey" | "image">) {
 const HOME_TILES: { tile: Omit<Channel, "id" | "position">; chat: string }[] = [
   { tile: LIVING_TILE, chat: tileChatName(LIVING_TILE.name) }, // #nodelounge-chat
   { tile: LIVING_ROOM_TILE, chat: tileChatName(LIVING_ROOM_TILE.name) }, // #livingroom-chat
+  { tile: VIRTUAL_SPACE_TILE, chat: tileChatName(VIRTUAL_SPACE_TILE.name) }, // #virtualspace-chat
 ];
 
 /** Every server's Node Lounge (the home server's has the older key). */
@@ -349,7 +384,7 @@ const DEFAULT_TILES: typeof HOME_TILES = [
 ];
 
 /** A built-in tile (it is re-made if removed, so it has no delete button). */
-export const isBuiltInTile = (c: Channel) => [...HOME_TILES, ...DEFAULT_TILES].some((h) => h.tile.roomKey === c.roomKey);
+export const isBuiltInTile = (c: Channel) => isVirtualSpace(c) || [...HOME_TILES, ...DEFAULT_TILES].some((h) => h.tile.roomKey === c.roomKey);
 
 /**
  * The home server (Digital House, whatever it is called now): the one with
