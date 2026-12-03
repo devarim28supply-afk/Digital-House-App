@@ -7,6 +7,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  *   POST /api/dh-token   Authorization: Bearer <Firebase ID token>
  *   body { serverId, channelId }
  *   body { serverId, channelId, room: true }   the tile's Darkwood Room
+ *   body { serverId, channelId, space: true }  Virtual Space (backrooms2 from
+ *        CamDisplay, inside the tile): named with the cozycave display name
  *
  * The check is done by Firestore itself: we read servers/{serverId} with the
  * caller's own ID token, so the security rules decide (approved member AND
@@ -193,7 +195,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   rememberMember(uid, serverId);
 
   const channelRes = await fetch(`${FIRESTORE}/servers/${serverId}/channels/${channelId}`, { headers });
-  if (!channelRes.ok) {
+  // Virtual Space's tile is not in Firestore while it runs on one PC only
+  // (store.ts withLocalSpace); the member check above still applies
+  const localSpace = body.space === true && channelId === "virtual-space";
+  if (!channelRes.ok && !localSpace) {
     console.log(JSON.stringify({ step: "channel", fs: channelRes.status }));
     if (channelRes.status === 429 || channelRes.status === 503) {
       return issue(res, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { sub: uid, name: claims.name, email: claims.email }, body, serverId, channelId);
@@ -201,7 +206,18 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return send(res, 404, { error: "That channel is gone" });
   }
 
-  return issue(res, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { sub: uid, name: claims.name, email: claims.email }, body, serverId, channelId);
+  // Virtual Space: people show by their cozycave name (Kaalob 2026-12-02),
+  // read from their own profile with their own login, like the app does
+  // (store.ts displayName: callName, then name, then username).
+  let shown = claims.name;
+  if (body.space === true) {
+    const profileRes = await fetch(`${FIRESTORE}/profiles/${uid}`, { headers }).catch(() => null);
+    if (profileRes?.ok) {
+      const f = ((await profileRes.json()) as { fields?: Record<string, { stringValue?: string }> }).fields ?? {};
+      shown = f.callName?.stringValue?.trim() || f.name?.stringValue?.trim() || f.username?.stringValue?.trim() || shown;
+    }
+  }
+  return issue(res, LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { sub: uid, name: shown, email: claims.email }, body, serverId, channelId);
 }
 
 function issue(
@@ -216,7 +232,7 @@ function issue(
 ) {
   // The tile's 3D room (room.html) is its own LiveKit room, apart from the
   // videochat, so walking around in it never shows up as a call tile.
-  const room = `dh-${serverId}-${channelId}${body.room === true ? "--room" : ""}`;
+  const room = `dh-${serverId}-${channelId}${body.space === true ? "--space" : body.room === true ? "--room" : ""}`;
   // The wall in a 3D room watches the call: invisible and watch-only, under
   // its own name so it never knocks your own app tab out of the same call.
   const wall = body.wall === true;

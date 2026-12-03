@@ -62,6 +62,8 @@ import {
   watchProfiles,
   watchServers,
   hasDarkwoodRoom,
+  isVirtualSpace,
+  withLocalSpace,
 } from "../data/store";
 import { uploadPicture } from "../data/files";
 import { LEFT_WIDTH, RIGHT_WIDTH, access, setAccess } from "../data/access";
@@ -75,6 +77,7 @@ import { Modal } from "./Modal";
 import { FindServer, FindServerDialog } from "./FindServer";
 import { JoinRequestList } from "./JoinRequests";
 import { RoomPane, type RoomPaneToggle } from "./RoomPane";
+import { SpacePane } from "./SpacePane";
 import { VoiceRoom } from "./VoiceRoom";
 import { auth } from "../firebase";
 import { OWNER_EMAIL } from "../firebase-config.js";
@@ -523,7 +526,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
     remember(LAST_SERVER_KEY, sid);
     let tileChecked = false;
     const stop = watchChannels(sid, (list, early) => {
-      setChannels(list);
+      setChannels(withLocalSpace(list, isHomeServer(servers().find((x) => x.id === sid), list)));
       // Every server's built-in tiles, added once for servers made before
       // them: Node Lounge and Living Room. Its owner adds them; an admin
       // does too on any server but the home one (isHomeServer). Never from
@@ -537,12 +540,13 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         if (isHome) void restoreHomeMembers(sid).catch(() => {});
       }
       const current = channelId();
-      if (current && list.some((c) => c.id === current)) return;
+      if (current && withLocalSpace(list, isHome).some((c) => c.id === current)) return;
       const saved = recall(lastChannelKey(sid));
       // only picture tiles are shown: reopen the last tile, else the first.
       // Don't Lie, White Torture, and Viper 11 stay off this list for now.
       const shown = (c: Channel) => c.kind === "room" && !hiddenFromSidebar(c);
-      const pick = list.find((c) => c.id === saved && shown(c)) ?? list.find(shown) ?? list[0];
+      const all = withLocalSpace(list, isHome);
+      const pick = all.find((c) => c.id === saved && shown(c)) ?? all.find(shown) ?? all[0];
       setChannelId(pick?.id);
     });
     onCleanup(stop);
@@ -1369,7 +1373,9 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         <Show when={call()} keyed>
           {(c) => (
             <div class="call-host" classList={{ away: !inThisCall() }}>
-              {c.channel.kind === "room" ? (
+              {isVirtualSpace(c.channel) ? (
+                <SpacePane serverId={c.serverId} channel={c.channel} onToggle={setRoomToggle} />
+              ) : c.channel.kind === "room" ? (
                 <RoomPane
                   serverId={c.serverId}
                   channel={c.channel}
