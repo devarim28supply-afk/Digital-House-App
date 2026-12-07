@@ -490,8 +490,9 @@ export const ONLINE_WINDOW_MS = 3 * 60_000;
 /** Where someone is streaming (stream mode), shown as a LIVE tile to the server. */
 /**
  * Where someone is streaming (stream mode), shown as a LIVE tile to the
- * server. team: the streamer they teamed up with (one LIVE tile for the team,
- * rotating between them every 10 s).
+ * server. team: the team key, the same for everyone in the team (the uid of
+ * whoever was asked first; an older app stores the mate's uid). One LIVE tile
+ * for the team, up to 5 streamers, rotating between them every 10 s.
  */
 export type Streaming = { serverId: string; channelId: string; team?: string };
 /** The videochat someone is in right now, so the others can be told (an incoming call). at: when they joined it. */

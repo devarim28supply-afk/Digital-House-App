@@ -769,7 +769,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
   // Kept as plain text keys ("uid|channel"): a key stays the same string while
   // the stream goes on, so its LIVE tile stays put. Rebuilt objects would make
   // the list throw the tile away (and reconnect it) on every presence beat.
-  // A team (streamers who teamed up, in the same videochat) is one key:
+  // A team (streamers who teamed up, in the same videochat, up to 5) is one key:
   // "uid1,uid2|channel", members sorted, so it stays the same string.
   const liveStreams = createMemo(
     () => {
@@ -784,8 +784,16 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
       // join teammates (a points at b, both live in the same videochat)
       const root = new Map<string, string>([...live.keys()].map((u) => [u, u]));
       const find = (u: string): string => (root.get(u) === u ? u : find(root.get(u)!));
+      const byKey = new Map<string, string>(); // team key -> first member seen, per videochat
       for (const [uid, mate] of teamOf) {
-        if (mate && live.get(mate) === live.get(uid)) root.set(find(uid), find(mate));
+        if (!mate) continue;
+        // an older app: the mate's uid
+        if (live.get(mate) === live.get(uid)) root.set(find(uid), find(mate));
+        // the team key everyone in a team shares (it stays after its first host leaves)
+        const k = `${mate}|${live.get(uid)}`;
+        const first = byKey.get(k);
+        if (first === undefined) byKey.set(k, uid);
+        else if (find(first) !== find(uid)) root.set(find(uid), find(first));
       }
       const groups = new Map<string, string[]>();
       for (const uid of live.keys()) groups.set(find(uid), [...(groups.get(find(uid)) ?? []), uid]);
