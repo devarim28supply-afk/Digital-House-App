@@ -223,6 +223,8 @@ const SIDE_ROOM = { zoom: 1.25, shiftDown: 0.17, shiftLeft: 0.11 };
 const TURN_TOPIC = "dh-turn";
 const TURN_HOLD_MS = 1400;
 const TEAM_TOPIC = "dh-team";
+/** The most streamers one team can have (Kaalob). */
+const TEAM_MAX = 5;
 const ATTENTION_MS = 3000;
 type InsetCorner = "tl" | "tr" | "bl" | "br";
 // the small picture's width, in % of its tile: from this big down to this small
@@ -1641,33 +1643,48 @@ export function VoiceRoom(props: {
     }
   }
 
-  // ---- team up: two (or more) streams of the same game share one LIVE tile ---
+  // ---- team up: two to five streams of the same game share one LIVE tile ---
+  // Everyone in a team stores the same team key (the uid of whoever was
+  // asked first), so the team holds together when any one player leaves.
+  // An older app stores the mate's uid instead; the grouping handles both.
   const [team, setTeam] = createSignal<string | undefined>();
   const [teamOffer, setTeamOffer] = createSignal(false);
   const [teamWait, setTeamWait] = createSignal<string | undefined>();
   const [teamAsk, setTeamAsk] = createSignal<string | undefined>();
-  /** Team up with another streamer here (their uid), or undefined to leave the team. */
-  function teamUp(uid: string | undefined) {
-    setTeam(uid);
-    if (streamOn() || streamCamOn()) setStreamingIn({ serverId: props.serverId, channelId: props.channel.id, ...(uid ? { team: uid } : {}) });
+  /** Join a team (its key), or undefined to leave the team. */
+  function teamUp(key: string | undefined) {
+    setTeam(key);
+    if (streamOn() || streamCamOn()) setStreamingIn({ serverId: props.serverId, channelId: props.channel.id, ...(key ? { team: key } : {}) });
   }
   const streamingNow = () => streamOn() || streamCamOn();
   // the other people streaming in this videochat: who you can team up with
   const otherStreamers = () => [...(room()?.remoteParticipants.values() ?? [])].filter((p) => streamOf(p) || streamCamOf(p));
-  async function sendTeam(to: string, type: "ask" | "yes" | "no" | "cancel" | "leave") {
+  /** The team someone is in here (its members, them included), or [] when they are in none. */
+  const teamWith = (uid: string) => teamScreens().find((members) => members.split(",").includes(uid))?.split(",") ?? [];
+  const myTeam = () => teamWith(room()?.localParticipant.identity ?? "");
+  async function sendTeam(to: string | string[], type: "ask" | "yes" | "no" | "cancel" | "leave" | "full", key?: string) {
     const me = room()?.localParticipant;
-    if (!me) return;
-    await me.publishData(new TextEncoder().encode(JSON.stringify({ type })), {
+    const toList = typeof to === "string" ? [to] : to;
+    if (!me || !toList.length) return;
+    await me.publishData(new TextEncoder().encode(JSON.stringify(key ? { type, key } : { type })), {
       reliable: true,
       topic: TEAM_TOPIC,
-      destinationIdentities: [to],
+      destinationIdentities: toList,
     });
   }
+  /** Tell everyone else in your team that you are out (the rest stay a team). */
+  function tellTeamLeft() {
+    const me = room()?.localParticipant.identity;
+    const mates = new Set(myTeam());
+    const old = team();
+    if (old && old !== me && room()?.remoteParticipants.has(old)) mates.add(old);
+    if (me) mates.delete(me);
+    if (mates.size) void sendTeam([...mates], "leave").catch(() => {});
+  }
   function leaveTeam() {
-    const mate = team();
     setTeamOffer(false);
     setTeamWait(undefined);
-    if (mate) void sendTeam(mate, "leave");
+    if (team()) tellTeamLeft();
     teamUp(undefined);
   }
   async function askTeam(uid: string) {
@@ -1689,13 +1706,15 @@ export function VoiceRoom(props: {
     const uid = teamAsk();
     setTeamAsk(undefined);
     if (!uid) return;
+    // you are in a team already: they join it; otherwise you two start one, keyed by you
+    const key = team() ?? room()?.localParticipant.identity;
     try {
-      await sendTeam(uid, yes ? "yes" : "no");
+      await sendTeam(uid, yes ? "yes" : "no", yes ? key : undefined);
     } catch {
       setError("Could not send that. Check your connection.");
       return;
     }
-    if (yes) teamUp(uid);
+    if (yes) teamUp(key);
   }
 
   async function stopStream() {
@@ -2008,12 +2027,11 @@ export function VoiceRoom(props: {
     const pub = streamCamPub;
     streamCamPub = undefined;
     setStreamCamOn(false);
-    const mate = team();
+    if (team()) tellTeamLeft();
     setTeam(undefined);
     setTeamOffer(false);
     setTeamWait(undefined);
     setTeamAsk(undefined);
-    if (mate) void sendTeam(mate, "leave");
     if (pub?.track) await room()?.localParticipant.unpublishTrack(pub.track).catch(() => {});
     pub?.track?.stop();
     if (!streamOn()) setStreamingIn(undefined);
@@ -2175,15 +2193,22 @@ export function VoiceRoom(props: {
     const onTeam = (payload: Uint8Array, participant?: Participant, _kind?: unknown, topic?: string) => {
       if (topic !== TEAM_TOPIC || !participant) return;
       let type = "";
+      let key = "";
       try {
-        type = (JSON.parse(new TextDecoder().decode(payload)) as { type?: string }).type ?? "";
+        const msg = JSON.parse(new TextDecoder().decode(payload)) as { type?: string; key?: string };
+        type = msg.type ?? "";
+        key = typeof msg.key === "string" ? msg.key : "";
       } catch {
         return;
       }
       const from = participant.identity;
       if (type === "ask") {
-        if (!streamingNow() || teamAsk() || teamWait() || team()) {
+        if (!streamingNow() || teamAsk() || teamWait()) {
           void sendTeam(from, "no");
+          return;
+        }
+        if (myTeam().length >= TEAM_MAX) {
+          void sendTeam(from, "full");
           return;
         }
         setTeamOffer(false);
@@ -2192,7 +2217,13 @@ export function VoiceRoom(props: {
       }
       if (type === "yes" && teamWait() === from) {
         setTeamWait(undefined);
-        teamUp(from);
+        // an older app sends no key: team up with them by their uid
+        teamUp(key || from);
+        return;
+      }
+      if (type === "full" && teamWait() === from) {
+        setTeamWait(undefined);
+        setError("That team is full.");
         return;
       }
       if ((type === "no" || type === "cancel") && (teamWait() === from || teamAsk() === from)) {
@@ -2200,7 +2231,12 @@ export function VoiceRoom(props: {
         if (teamAsk() === from) setTeamAsk(undefined);
         return;
       }
-      if (type === "leave" && team() === from) teamUp(undefined);
+      // someone left your team: you stay in it, unless nobody else is left
+      if (type === "leave" && team()) {
+        const me = room()?.localParticipant.identity;
+        const rest = myTeam().filter((uid) => uid !== from && uid !== me);
+        if (!rest.length) teamUp(undefined);
+      }
     };
     current.on(RoomEvent.DataReceived, onTeam);
     onCleanup(() => current.off(RoomEvent.DataReceived, onTeam));
@@ -3299,14 +3335,20 @@ export function VoiceRoom(props: {
           </div>
         </Modal>
         <Modal title="Team up" open={teamOffer()} onClose={() => setTeamOffer(false)}>
-          <p class="modal-text">Team up with someone who is live? They have to say yes. Your face cameras stay on.</p>
+          <p class="modal-text">Team up with someone who is live? They have to say yes. Up to 5 streamers in one team. Your face cameras stay on.</p>
           <div class="team-picks">
             <For each={otherStreamers()}>
-              {(p) => (
-                <button type="button" class="dock-btn" onClick={() => void askTeam(p.identity)}>
-                  {nameOf(p)}
-                </button>
-              )}
+              {(p) => {
+                const size = () => teamWith(p.identity).length;
+                const full = () => size() >= TEAM_MAX;
+                return (
+                  <button type="button" class="dock-btn" disabled={full()} onClick={() => void askTeam(p.identity)}>
+                    {nameOf(p)}
+                    {size() > 1 ? ` + ${size() - 1}` : ""}
+                    {full() ? " (full)" : ""}
+                  </button>
+                );
+              }}
             </For>
           </div>
           <div class="modal-actions">
@@ -3325,7 +3367,7 @@ export function VoiceRoom(props: {
         </Modal>
         <Modal title="Team up" open={Boolean(teamAsk())} onClose={() => void answerTeam(false)}>
           <p class="modal-text">
-            {teamAsk() ? personName(teamAsk()!) : "Someone"} wants to team up. One screen shows each stream for 10 seconds.
+            {teamAsk() ? personName(teamAsk()!) : "Someone"} {myTeam().length > 1 ? "wants to join your team" : "wants to team up"}. One screen shows each stream for 10 seconds.
           </p>
           <div class="modal-actions">
             <button type="button" class="dock-btn" onClick={() => void answerTeam(false)}>
