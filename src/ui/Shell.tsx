@@ -82,7 +82,7 @@ import { VoiceRoom } from "./VoiceRoom";
 import { auth } from "../firebase";
 import { OWNER_EMAIL } from "../firebase-config.js";
 import { DashboardDialog, type Page as DashboardPage, type Section as DashboardSection } from "./Dashboard";
-import { setCanRemoveFromCall, setTvRemoteOpen, setWatchRequest, streamingIn, tvRemoteAvailable, tvRemoteOpen, whereNow } from "../data/where";
+import { callWatchers, setCanRemoveFromCall, setJoinAsSpectator, setTvRemoteOpen, setWatchRequest, streamingIn, tvRemoteAvailable, tvRemoteOpen, whereNow } from "../data/where";
 import { LiveTile } from "./LiveTile";
 import { SideTv } from "./SideTv";
 import { GameTool, RightTabs } from "./GameTool";
@@ -300,9 +300,11 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
   // The Videochat/Room toggle lives here, in the header, but the actual pane
   // state (and everything switching it touches) stays owned by RoomPane.
   const [roomToggle, setRoomToggle] = createSignal<RoomPaneToggle | undefined>();
-  function joinCall(serverId: string, ch: Channel) {
+  function joinCall(serverId: string, ch: Channel, spectate = false) {
     // the same channel id can be in two places (every DM's call is "call")
     if (call()?.serverId === serverId && call()?.channel.id === ch.id) return;
+    // read by the call as it starts (set first: starting it is what reads it)
+    setJoinAsSpectator(spectate);
     setCall({ serverId, channel: ch });
     // On a phone the channel list and the right-side chat are drawers with
     // no close button (swipe only) sitting over the call. Leaving either
@@ -570,6 +572,19 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
     onCleanup(watchEmojis(sid, setEmojis));
   });
 
+  // Spectate (Kaalob 2026-12-09): opening a videochat asks "Join videochat" or
+  // "Spectate". A DM call and Virtual Space join straight away, as before.
+  const [joinAsk, setJoinAsk] = createSignal<{ serverId: string; channel: Channel } | undefined>();
+  function askJoin(sid: string, ch: Channel) {
+    if (call()?.serverId === sid && call()?.channel.id === ch.id) return;
+    if (isDm(servers().find((s) => s.id === sid)) || isVirtualSpace(ch)) return joinCall(sid, ch);
+    setJoinAsk({ serverId: sid, channel: ch });
+  }
+  function answerJoin(spectate: boolean) {
+    const ask = joinAsk();
+    setJoinAsk(undefined);
+    if (ask) joinCall(ask.serverId, ask.channel, spectate);
+  }
   function pickChannel(id: string) {
     setChannelId(id);
     const sid = serverId();
@@ -577,7 +592,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
     setNavOpen(false);
     // clicking a room tile or voice channel puts you in its videochat
     const ch = channels().find((c) => c.id === id);
-    if (sid && ch && (ch.kind === "room" || ch.kind === "voice") && !UNDER_CONSTRUCTION.has(ch.roomKey ?? "")) joinCall(sid, ch);
+    if (sid && ch && (ch.kind === "room" || ch.kind === "voice") && !UNDER_CONSTRUCTION.has(ch.roomKey ?? "")) askJoin(sid, ch);
   }
   const featuredCallBg = () => { const c = call()?.channel; return Boolean(c && isNodeLounge(c) && callLook().featured === "on"); };
   const inThisCall = () => Boolean(channel() && call()?.serverId === serverId() && call()?.channel.id === channel()!.id);
@@ -1240,6 +1255,25 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         on:dh-open-channels={() => { setSideChatOpen(false); setNavOpen(true); }}
       >
         <header class="main-head" classList={{ "in-call": inThisCall() }}>
+          {/* Spectate: who is watching this videochat, small and centered */}
+          <Show when={inThisCall() && callWatchers().length > 0}>
+            <div class="spectators" role="group" aria-label="Watching">
+              <span class="spectators-word">WATCHING</span>
+              <For each={callWatchers()}>
+                {(uid) => (
+                  <span
+                    class="avatar spectator-face"
+                    classList={{ me: uid === props.uid }}
+                    style={faceStyle(profiles().get(uid))}
+                    data-name={uid === props.uid ? `${nameOf(uid)} (you)` : nameOf(uid)}
+                    aria-label={nameOf(uid)}
+                  >
+                    {faceText(profiles().get(uid), nameOf(uid))}
+                  </span>
+                )}
+              </For>
+            </div>
+          </Show>
           <Show
             when={isDm(server()) && server()}
             fallback={
@@ -1368,7 +1402,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
                     {ch().kind === "room" ? "▣" : "◉"} {ch().name}
                   </h2>
                   <p>Join the videochat. Your mic and camera stay off until you turn them on.</p>
-                  <button class="btn primary" type="button" onClick={() => joinCall(server()!.id, ch())}>
+                  <button class="btn primary" type="button" onClick={() => askJoin(server()!.id, ch())}>
                     {call() ? "Move here" : "Join"}
                   </button>
                 </div>
@@ -1601,6 +1635,20 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         joinedIds={servers().map((x) => x.id)}
         onClose={() => setModal("")}
       />
+      <Modal title={`Join ${joinAsk()?.channel.name ?? ""}`} open={Boolean(joinAsk())} onClose={() => setJoinAsk(undefined)}>
+        <div class="join-choices">
+          <button type="button" class="join-choice" onClick={() => answerJoin(false)}>
+            <span class="join-choice-icon" aria-hidden="true">🎥</span>
+            <strong>Join videochat</strong>
+            <small>Get a tile. Turn your camera and mic on when you want.</small>
+          </button>
+          <button type="button" class="join-choice" onClick={() => answerJoin(true)}>
+            <span class="join-choice-icon" aria-hidden="true">👁</span>
+            <strong>Spectate</strong>
+            <small>Watch everyone. Your face shows small in the top bar. Chat and reactions work.</small>
+          </button>
+        </div>
+      </Modal>
       <Modal title="Server invite" open={!!linkInvite()} onClose={() => setLinkInvite(undefined)}>
         <Show when={linkInvite()} keyed>
           {(invite) => <InviteCard code={invite.code} info={invite.info} uid={props.uid} onDone={() => setLinkInvite(undefined)} />}

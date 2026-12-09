@@ -53,3 +53,78 @@
     animation: none;
   }
 }
+
+/* ---- Spectate (Kaalob 2026-12-09, spectate-preview.html) ---- */
+.spectators {
+  position: absolute;
+  /* .main is the positioned box; the header is its top 52px */
+  left: 50%;
+  top: 26px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 3;
+}
+.spectators-word { font: 11px var(--mono); color: var(--muted, #999); margin-right: 4px; letter-spacing: .04em; }
+.spectators .spectator-face {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  position: relative;
+  cursor: default;
+  outline: 2px solid var(--panel, #111);
+}
+.spectators .spectator-face.me { outline-color: var(--green); }
+.spectators .spectator-face:hover::after {
+  content: attr(data-name);
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #000;
+  border: 1px solid var(--line-2);
+  font: 12px var(--mono);
+  color: #fff;
+  z-index: 5;
+}
+.watch-toast {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  border: 1px solid var(--line-2);
+  font: 13px var(--mono);
+  z-index: 10;
+  pointer-events: none;
+}
+.watch-toast .avatar { width: 24px; height: 24px; font-size: 10px; }
+.watch-note { margin: 0; font: 12px var(--mono); color: var(--muted, #999); text-align: center; }
+.dock-btn.watch-switch { border-color: var(--green); color: var(--green); }
+.join-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.join-choice {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--panel-3);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.join-choice:hover, .join-choice:focus-visible { border-color: var(--green); }
+.join-choice strong { font-size: 15px; }
+.join-choice small { color: var(--muted, #999); line-height: 1.4; }
+.join-choice-icon { font-size: 22px; }
+@media (max-width: 520px) { .join-choices { grid-template-columns: 1fr; } }
