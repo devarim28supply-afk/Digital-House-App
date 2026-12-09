@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal, delegateEvents } from "solid-js/web";
 
 import { Room, RoomEvent } from "livekit-client";
@@ -7,6 +7,7 @@ import { type Profile, displayName } from "../data/store";
 import { deafened } from "../data/callControls";
 import { askTvObs, askTvShared, tvObs, tvObsBusy, tvObsCall, tvShared } from "../data/tvObs";
 import { inRoom } from "../data/where";
+import { type YtItem, type YtPlayer, type YtState, askYt, ytApi, ytLink, ytPlaylist, ytPosNow, ytShared, ytTitle } from "../data/youtube";
 import { auth } from "../firebase";
 import { captionVideo } from "../room/livecaptions";
 import { SOURCES, failedChannels, loadChannels, playChannel } from "../room/tv";
@@ -117,6 +118,8 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
   function choose(next: Picked | undefined) {
     setPicking(false);
     if (sharing()) {
+      // a TV channel (or Off) takes YouTube off for everyone too
+      if (ytState()?.on) askYt(`${props.serverId}/${props.channelId}`, { kind: "off" });
       // for everyone in the videochat: the call tells them (and this TV follows it too)
       askTvShared(`${props.serverId}/${props.channelId}`, next ?? null);
       return;
@@ -241,6 +244,20 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
   });
   // you are in this channel's videochat: only then can your OBS go on its TV
   const inCall = () => tvObsCall() === channelKey();
+  // ---- YouTube on this TV (data/youtube.ts): only inside the videochat ------
+  const yt = createMemo(() => {
+    const s = ytShared();
+    return inCall() && s && s.channelKey === channelKey() && s.on && s.queue.length ? (s as YtState) : undefined;
+  });
+  const ytState = () => {
+    const s = ytShared();
+    return s && s.channelKey === channelKey() ? (s as YtState) : undefined;
+  };
+  const doYt = (action: Parameters<typeof askYt>[1]) => askYt(channelKey(), action);
+  const nameOf = (uid: string) => displayName(props.profiles.get(uid), "Someone");
+  const [ytSound, setYtSound] = createSignal(true);
+  const [ytTime, setYtTime] = createSignal({ pos: 0, dur: 0 });
+  const [pickTab, setPickTab] = createSignal<string | undefined>();
   const obsName = () => {
     const on = obs();
     if (!on) return "";
@@ -276,7 +293,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
 
   // play it (and again when the channel changes); nothing plays under OBS
   createEffect(() => {
-    const now = obs() ? undefined : playing();
+    const now = obs() || yt() ? undefined : playing();
     const el = video();
     setFailed(false);
     if (!now || !el) return;
@@ -298,7 +315,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
   });
 
   // on the channel (not OBS): what the captions, the sound and Off belong to
-  const onChannel = () => (obs() ? undefined : playing());
+  const onChannel = () => (obs() || yt() ? undefined : playing());
 
   // ---- Pop out (Kaalob): the TV in a small window of its own ---------------
   // The whole TV (the screen, the captions under it, its buttons) moves into a
@@ -397,7 +414,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
         Bring it back
       </button>
     </div>
-    <div class="side-tv" ref={tvEl} classList={{ off: !playing() && !obs(), "cc-on": Boolean(onChannel()) && ccMode() !== 0, popped: popped() || full(), tapped: tapped() }}>
+    <div class="side-tv" ref={tvEl} classList={{ off: !playing() && !obs() && !yt(), "cc-on": Boolean(onChannel()) && ccMode() !== 0, popped: popped() || full(), tapped: tapped() }}>
       <button
         type="button"
         class="side-tv-screen"
@@ -408,6 +425,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
         <Show
           when={obs()}
           fallback={
+            <Show when={yt()} fallback={
             <Show
               when={playing()}
               fallback={
@@ -421,6 +439,18 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
               <Show when={failed()}>
                 <span class="side-tv-failed">This channel can't play here</span>
               </Show>
+            </Show>
+            }>
+              {(s) => (
+                <YtScreen
+                  state={s()}
+                  muted={!ytSound() || deafened()}
+                  cc={ccMode() !== 0}
+                  onEnded={(id) => doYt({ kind: "ended", id })}
+                  onTime={setYtTime}
+                  onBlocked={() => setYtSound(false)}
+                />
+              )}
             </Show>
           }
         >
@@ -437,7 +467,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
           <div class="live-cc" ref={setCcBox} hidden />
         </div>
       </Show>
-      <Show when={obs() ? obsName() : playing()?.name}>{(name) => <span class="side-tv-name">{name()}</span>}</Show>
+      <Show when={obs() ? obsName() : yt() ? `▶ ${yt()!.queue[0].title}` : playing()?.name}>{(name) => <span class="side-tv-name">{name()}</span>}</Show>
       <Show when={onChannel()}>
         <button
           type="button"
@@ -465,7 +495,7 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
       </Show>
       {/* over the screen while the pointer is on the TV: CC, OBS, and Off (or Hide) */}
       <div class="side-tv-tools" onClick={() => TOUCH_ONLY && showTools()}>
-        <Show when={onChannel()}>
+        <Show when={onChannel() || yt()}>
           <CcButton mode={ccMode()} onNext={nextCc} />
         </Show>
         {/* OBS: put your OBS on this TV for everyone in the videochat, or take it off */}
@@ -488,13 +518,13 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
           {tvObsBusy() ? "OBS…" : obs()?.mine ? "Stop OBS" : "OBS"}
         </button>
         {/* Full screen: the TV over the whole screen */}
-        <Show when={playing() || obs()}>
+        <Show when={playing() || obs() || yt()}>
           <button type="button" class="side-tv-hide" title={full() ? "Leave full screen (Esc)" : "Show the TV over the whole screen"} onClick={() => void toggleFull()}>
             {full() ? "Exit full" : "Full"}
           </button>
         </Show>
         {/* Pop out: the TV in a small window of its own, on top of everything */}
-        <Show when={(playing() || obs()) && !full() && !TOUCH_ONLY}>
+        <Show when={(playing() || obs() || yt()) && !full() && !TOUCH_ONLY}>
           <button type="button" class="side-tv-hide" title={popped() ? "Put the TV back in the sidebar" : "Open the TV in its own small window, on top of everything"} onClick={() => void popOut()}>
             {popped() ? "Pop in" : "Pop out"}
           </button>
@@ -521,11 +551,44 @@ export function SideTv(props: { serverId: string; channelId: string; profiles: M
             </button>
           </Show>
         </Show>
+        <Show when={yt() && !obs()}>
+          <button type="button" class="side-tv-hide" title="Turn YouTube off for everyone" onClick={() => doYt({ kind: "off" })}>
+            Off
+          </button>
+        </Show>
       </div>
+      {/* YouTube: pause, skip, jump, your own sound, up next (for everyone in the videochat) */}
+      <Show when={yt() && !obs() ? yt() : undefined}>
+        {(s) => (
+          <YtBar
+            state={s()}
+            time={ytTime()}
+            sound={ytSound()}
+            nameOf={nameOf}
+            onSound={() => setYtSound((on) => !on)}
+            onAct={doYt}
+            onQueue={() => {
+              setPickTab("youtube");
+              void openList();
+            }}
+          />
+        )}
+      </Show>
       {/* over the whole app, not inside the side bar (which slides, and would carry the list with it) */}
       <Show when={picking()}>
         <Portal mount={document.querySelector<HTMLElement>(".shell") ?? document.body}>
-          <ChannelPicker open now={playing()?.url} canTurnOff={Boolean(picked())} onPick={choose} onClose={() => setPicking(false)} />
+          <ChannelPicker
+            open
+            now={yt() ? undefined : playing()?.url}
+            canTurnOff={Boolean(picked()) || Boolean(yt())}
+            onPick={choose}
+            onClose={() => {
+              setPicking(false);
+              setPickTab(undefined);
+            }}
+            youtube={inCall() ? { state: yt(), nameOf, onAct: doYt } : undefined}
+            tab={pickTab() ?? (yt() ? "youtube" : undefined)}
+          />
         </Portal>
       </Show>
     </div>
@@ -564,12 +627,16 @@ function ChannelPicker(props: {
   canTurnOff: boolean;
   onPick: (next: Picked | undefined) => void;
   onClose: () => void;
+  /** in the videochat: the YouTube tab (the queue everyone shares) */
+  youtube?: { state?: YtState; nameOf: (uid: string) => string; onAct: (a: Parameters<typeof askYt>[1]) => void };
+  /** the tab to open on ("youtube", or a channel kind) */
+  tab?: string;
 }) {
-  const [source, setSource] = createSignal<string>(SOURCES[0].id);
+  const [source, setSource] = createSignal<string>(props.tab === "youtube" && props.youtube ? "youtube" : SOURCES[0].id);
   const [search, setSearch] = createSignal("");
   // loaded the first time the list is opened, then kept (tv.js keeps the list)
   const [channels, { refetch }] = createResource(
-    () => (props.open ? source() : undefined),
+    () => (props.open && source() !== "youtube" ? source() : undefined),
     (id) => loadChannels(id) as Promise<TvChannel[]>,
   );
   const failed = createMemo(() => (props.open ? (failedChannels() as Set<string>) : new Set<string>()));
@@ -589,6 +656,11 @@ function ChannelPicker(props: {
     <Modal title="TV channels" class="tv-picker" open={props.open} onClose={close}>
       <div class="tv-picker-top">
         <div class="tv-picker-tabs" role="tablist">
+          <Show when={props.youtube}>
+            <button type="button" role="tab" class="tv-tab-yt" aria-selected={source() === "youtube"} onClick={() => setSource("youtube")}>
+              YouTube
+            </button>
+          </Show>
           <For each={SOURCES}>
             {(src) => (
               <button type="button" role="tab" aria-selected={source() === src.id} onClick={() => setSource(src.id)}>
@@ -597,9 +669,14 @@ function ChannelPicker(props: {
             )}
           </For>
         </div>
-        <input class="emoji-search" placeholder="Find a channel" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
+        <Show when={source() !== "youtube"}>
+          <input class="emoji-search" placeholder="Find a channel" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
+        </Show>
       </div>
-      <div class="tv-picker-list">
+      <Show when={source() === "youtube" && props.youtube}>
+        {(y) => <YtTab state={y().state} nameOf={y().nameOf} onAct={y().onAct} />}
+      </Show>
+      <div class="tv-picker-list" hidden={source() === "youtube"}>
         <Show when={!channels.error} fallback={
           <p class="tv-picker-note">
             Could not load the channel list.{" "}
@@ -647,5 +724,311 @@ function ChannelPicker(props: {
         </button>
       </div>
     </Modal>
+  );
+}
+
+// ---- YouTube (Kaalob 2026-12-09, data/youtube.ts) ---------------------------
+
+const fmtTime = (s: number) => {
+  if (!Number.isFinite(s) || s < 0) s = 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+
+/**
+ * The YouTube player on the TV screen. It follows the shared state: the song
+ * at queue[0], at the position the state says, paused or playing. Every
+ * second it checks it is still in step (an ad or a slow connection pushes it
+ * off) and jumps back when it is more than 3 s out. It has no controls of its
+ * own: a click on the screen opens the channel list, the bar under it does the rest.
+ */
+function YtScreen(props: { state: YtState; muted: boolean; cc: boolean; onEnded: (id: string) => void; onTime: (t: { pos: number; dur: number }) => void; onBlocked: () => void }) {
+  let host!: HTMLDivElement;
+  let player: YtPlayer | undefined;
+  let loadedId = "";
+  let endedId = "";
+  let gone = false;
+  const [ready, setReady] = createSignal(false);
+  const [failed, setFailed] = createSignal("");
+  // in step with the state: the right song, playing or paused, at the right time
+  const sync = (hard: boolean) => {
+    const p = player;
+    const s = props.state;
+    const id = s.queue[0]?.id;
+    if (!p || !ready() || !id) return;
+    const want = ytPosNow(s);
+    if (id !== loadedId) {
+      loadedId = id;
+      endedId = "";
+      setFailed("");
+      if (s.paused) p.cueVideoById(id, want);
+      else p.loadVideoById(id, want);
+      return;
+    }
+    const state = p.getPlayerState?.() as number; // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+    if (state === 0 || failed()) return; // ended here: waiting for the queue to move on
+    const off = Math.abs((p.getCurrentTime?.() ?? 0) - want);
+    if (s.paused) {
+      if (state === 1 || state === 3) p.pauseVideo();
+      if (off > 1) p.seekTo(want, true);
+    } else {
+      if (state !== 1 && state !== 3) p.playVideo();
+      if ((hard && off > 1) || (state === 1 && off > 3)) p.seekTo(want, true);
+    }
+  };
+  onMount(() => {
+    void ytApi().then((YT) => {
+      if (gone) return;
+      const inner = document.createElement("div");
+      host.append(inner);
+      player = new YT.Player(inner, {
+        width: "100%",
+        height: "100%",
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, rel: 0, fs: 0, iv_load_policy: 3, cc_load_policy: props.cc ? 1 : 0 },
+        events: {
+          onReady: () => setReady(true),
+          onStateChange: (e: { data: number }) => {
+            if (e.data === 0 && loadedId && endedId !== loadedId) {
+              endedId = loadedId;
+              props.onEnded(loadedId);
+            }
+          },
+          onError: () => {
+            // not allowed outside YouTube, gone, or private: say so, then the next song
+            const id = loadedId;
+            setFailed(id);
+            window.setTimeout(() => {
+              if (!gone && loadedId === id && endedId !== id) {
+                endedId = id;
+                props.onEnded(id);
+              }
+            }, 2500);
+          },
+        },
+      });
+    });
+  });
+  // the state changed (someone pressed something): follow it at once
+  createEffect(() => {
+    void props.state.at;
+    sync(true);
+  });
+  // the browser would not start it with sound (no click on this page yet): start it muted
+  let stuck = 0;
+  const tick = window.setInterval(() => {
+    sync(false);
+    const st = player && ready() ? (player.getPlayerState?.() as number) : 1;
+    stuck = !props.state.paused && (st === -1 || st === 5) ? stuck + 1 : 0;
+    if (stuck === 3 && player) {
+      player.mute();
+      player.playVideo();
+      props.onBlocked();
+    }
+    const p = player;
+    if (p && ready()) props.onTime({ pos: p.getCurrentTime?.() ?? 0, dur: p.getDuration?.() ?? 0 });
+  }, 1000);
+  // your own sound (the speaker under the TV, or deafened in the call)
+  createEffect(() => {
+    if (!ready() || !player) return;
+    if (props.muted) player.mute();
+    else player.unMute();
+  });
+  // captions: YouTube's own, when the video has them
+  createEffect(() => {
+    if (!ready() || !player) return;
+    try {
+      if (props.cc) {
+        player.loadModule?.("captions");
+        player.setOption?.("captions", "track", { languageCode: "en" });
+      } else player.unloadModule?.("captions");
+    } catch {
+      /* this video has no captions */
+    }
+  });
+  onCleanup(() => {
+    gone = true;
+    window.clearInterval(tick);
+    player?.destroy?.();
+  });
+  return (
+    <span class="side-tv-yt">
+      <div class="side-tv-yt-host" ref={host} />
+      <Show when={failed()}>
+        <span class="side-tv-failed">This video can't play here. Next song…</span>
+      </Show>
+    </span>
+  );
+}
+
+/** Under the TV while YouTube plays: pause, skip, jump, your own sound, up next, who did what. */
+function YtBar(props: {
+  state: YtState;
+  time: { pos: number; dur: number };
+  sound: boolean;
+  nameOf: (uid: string) => string;
+  onSound: () => void;
+  onAct: (a: Parameters<typeof askYt>[1]) => void;
+  onQueue: () => void;
+}) {
+  const now = () => props.state.queue[0];
+  const next = () => props.state.queue[1];
+  const more = () => Math.max(0, props.state.queue.length - 2);
+  const dur = () => props.time.dur;
+  const pos = () => (props.state.paused ? props.state.pos : props.time.pos);
+  const who = () => {
+    const s = props.state;
+    const first = now() ? `${props.nameOf(now()!.by)} added this` : "";
+    const note = s.note && s.note.what !== "put this on" && s.note.what !== "added a song" ? `${props.nameOf(s.note.by)} ${s.note.what}` : "";
+    return [first, note].filter(Boolean).join(" · ");
+  };
+  return (
+    <div class="yt-bar">
+      <div class="yt-controls">
+        <button
+          type="button"
+          class="icon-btn"
+          title={props.state.paused ? "Play for everyone" : "Pause for everyone"}
+          aria-label={props.state.paused ? "Play for everyone" : "Pause for everyone"}
+          onClick={() => props.onAct(props.state.paused ? { kind: "resume" } : { kind: "pause", pos: props.time.pos || ytPosNow(props.state) })}
+        >
+          {props.state.paused ? "▶" : "⏸"}
+        </button>
+        <button type="button" class="icon-btn" title="Skip for everyone" aria-label="Skip for everyone" onClick={() => now() && props.onAct({ kind: "skip", id: now()!.id })}>
+          ⏭
+        </button>
+        <span class="yt-time">{fmtTime(pos())}</span>
+        <span
+          class="yt-seek"
+          role="slider"
+          aria-label="Jump to a part of the song, for everyone"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur())}
+          aria-valuenow={Math.round(pos())}
+          title="Jump, for everyone"
+          onClick={(e) => {
+            if (!dur()) return;
+            const box = e.currentTarget.getBoundingClientRect();
+            props.onAct({ kind: "seek", pos: Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * dur() });
+          }}
+        >
+          <i style={{ width: dur() ? `${Math.min(100, (pos() / dur()) * 100)}%` : "0%" }} />
+        </span>
+        <span class="yt-time">{fmtTime(dur())}</span>
+        <button type="button" class="icon-btn" aria-pressed={props.sound} title={props.sound ? "Mute (only for you)" : "Sound on (only for you)"} aria-label={props.sound ? "Mute YouTube for you" : "Turn YouTube sound on for you"} onClick={props.onSound}>
+          {props.sound ? "🔊" : "🔇"}
+        </button>
+      </div>
+      <div class="yt-next">
+        <span>UP NEXT</span>
+        <b>{next() ? next()!.title : "Nothing yet"}</b>
+        <Show when={more()}>
+          <span>+{more()}</span>
+        </Show>
+        <button type="button" class="btn yt-queue-btn" onClick={props.onQueue}>
+          Queue
+        </button>
+      </div>
+      <Show when={who()}>
+        <div class="yt-who">{who()}</div>
+      </Show>
+    </div>
+  );
+}
+
+/** The channel list's YouTube tab: paste a link (a video or a playlist), then the shared queue. */
+function YtTab(props: { state?: YtState; nameOf: (uid: string) => string; onAct: (a: Parameters<typeof askYt>[1]) => void }) {
+  const [link, setLink] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [note, setNote] = createSignal("");
+  const me = () => auth.currentUser?.uid ?? "";
+  async function add(now: boolean) {
+    const found = ytLink(link());
+    if (!found) {
+      setNote("That is not a YouTube link.");
+      return;
+    }
+    setBusy(true);
+    setNote(found.list ? "Reading the playlist…" : "");
+    try {
+      let ids = found.video ? [found.video] : [];
+      if (found.list) {
+        const list = await ytPlaylist(found.list);
+        if (list.length) {
+          // a song in a playlist: start there, then the rest of the playlist
+          const at = found.video ? list.indexOf(found.video) : -1;
+          ids = at > 0 ? [...list.slice(at), ...list.slice(0, at)] : found.video && at < 0 ? [found.video, ...list] : list;
+        }
+      }
+      const titles = await Promise.all(ids.map((id) => ytTitle(id)));
+      const items: YtItem[] = ids.flatMap((id, i) => (titles[i] ? [{ id, title: titles[i]!, by: me() }] : []));
+      const skipped = ids.length - items.length;
+      if (!items.length) {
+        setNote("That video can't play outside YouTube.");
+        return;
+      }
+      props.onAct(now ? { kind: "play", items } : { kind: "add", items });
+      setLink("");
+      setNote(
+        `${now ? "Playing" : "Added"} ${items.length > 1 ? `${items.length} songs` : `"${items[0].title}"`}.` + (skipped ? ` ${skipped} skipped (can't play outside YouTube).` : ""),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const queue = () => (props.state?.on ? props.state.queue : []);
+  return (
+    <div class="yt-tab">
+      <form
+        class="yt-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add(!queue().length);
+        }}
+      >
+        <input class="emoji-search" placeholder="Paste a YouTube link (a video or a playlist)" value={link()} onInput={(e) => setLink(e.currentTarget.value)} disabled={busy()} />
+        <button type="button" class="btn" disabled={busy() || !link().trim()} onClick={() => void add(false)}>
+          Add to queue
+        </button>
+        <button type="button" class="btn primary" disabled={busy() || !link().trim()} onClick={() => void add(true)}>
+          Play now
+        </button>
+      </form>
+      <Show when={note()}>
+        <p class="yt-tab-note">{note()}</p>
+      </Show>
+      <div class="tv-picker-list">
+        <Show when={queue().length} fallback={<p class="tv-picker-note">Nothing on yet. Paste a link above: it plays for everyone in this videochat.</p>}>
+          <For each={queue()}>
+            {(q, i) => (
+              <div class="yt-q-row" classList={{ now: i() === 0 }}>
+                <span class="yt-q-num">{i() === 0 ? "▶" : i()}</span>
+                <img class="yt-thumb" src={`https://i.ytimg.com/vi/${q.id}/mqdefault.jpg`} alt="" loading="lazy" />
+                <span class="yt-q-text">
+                  <b>{q.title}</b>
+                  <small>
+                    {i() === 0 ? "Playing now · " : ""}added by {props.nameOf(q.by)}
+                  </small>
+                </span>
+                <Show
+                  when={i() === 0}
+                  fallback={
+                    <button type="button" class="yt-x" title="Take it off the queue" aria-label={`Take ${q.title} off the queue`} onClick={() => props.onAct({ kind: "remove", index: i() })}>
+                      ✕
+                    </button>
+                  }
+                >
+                  <button type="button" class="btn" onClick={() => props.onAct({ kind: "skip", id: q.id })}>
+                    Skip
+                  </button>
+                </Show>
+              </div>
+            )}
+          </For>
+        </Show>
+      </div>
+      <p class="yt-tab-note">Everyone in this videochat hears the same song at the same moment. Anyone can add, skip, pause or jump.</p>
+    </div>
   );
 }

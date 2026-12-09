@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>YouTube TV preview</title>
+<style>
+  .pv-switch { position: fixed; top: 8px; right: 8px; z-index: 50; display: flex; gap: 6px; }
+  .pv-switch .btn[aria-pressed="true"] { border-color: var(--green); color: var(--green); }
+  .pv-label { position: fixed; left: 8px; bottom: 8px; z-index: 50; font: 12px var(--mono); color: var(--muted, #999); background: #000a; padding: 4px 8px; border-radius: 6px; }
+  .pv-stage { display: flex; height: 100vh; }
+  .pv-call { flex: 1; display: grid; place-items: center; color: var(--muted, #888); font: 13px var(--mono); }
+  .pv-dim { position: fixed; inset: 0; background: #0009; display: grid; place-items: center; z-index: 20; }
+  /* a fake video picture for the preview only */
+  .yt-fake { position: absolute; inset: 0; background: linear-gradient(135deg, #2a1155, #0e3b5c 55%, #0b0b0b); display: grid; place-items: center; }
+  .yt-fake span { font: 700 13px var(--mono); color: #fff9; letter-spacing: .08em; }
+
+  /* NEW: the YouTube tab in the TV picker */
+  .yt-add { display: flex; gap: 8px; margin: 10px 0; }
+  .yt-add input { flex: 1; }
+  .yt-q-row { display: grid; grid-template-columns: 22px 64px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; }
+  .yt-q-row.now { background: rgba(var(--green-rgb), .08); border: 1px solid rgba(var(--green-rgb), .35); }
+  .yt-q-num { font: 12px var(--mono); color: var(--muted, #888); text-align: center; }
+  .yt-thumb { width: 64px; aspect-ratio: 16/9; border-radius: 5px; background: linear-gradient(135deg, #3b1d6e, #11486e); }
+  .yt-q-text { min-width: 0; display: grid; gap: 2px; }
+  .yt-q-text b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yt-q-text small { font: 11px var(--mono); color: var(--muted, #888); }
+  .yt-x { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: none; color: var(--muted, #aaa); cursor: pointer; }
+
+  /* NEW: under the side TV while YouTube plays */
+  .yt-bar { margin: 0 10px 6px; display: grid; gap: 6px; }
+  .yt-controls { display: flex; align-items: center; gap: 6px; }
+  .yt-controls .icon-btn { width: 30px; height: 30px; border: 1px solid var(--line-2); border-radius: 6px; }
+  .yt-time { font: 11px var(--mono); color: var(--muted, #999); }
+  .yt-seek { flex: 1; height: 4px; border-radius: 4px; background: var(--line-2); position: relative; cursor: pointer; }
+  .yt-seek i { position: absolute; left: 0; top: 0; bottom: 0; width: 38%; border-radius: 4px; background: var(--green); }
+  .yt-next { display: flex; align-items: center; gap: 8px; font: 11px var(--mono); color: var(--muted, #999); }
+  .yt-next b { color: var(--text); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .yt-who { font: 11px var(--mono); color: var(--muted, #999); }
+  .pv-chat { flex: 1; border-top: 1px solid var(--line); padding: 10px; color: var(--muted, #777); font: 12px var(--mono); }
+</style>
+</head>
+<body style="background:#000;margin:0">
+<script type="module">
+import "/src/styles.css"; import "/src/ui/app.css"; import "/src/ui/style-noir.css"; import "/src/ui/dialogs.css";
+document.documentElement.dataset.style = "noir";
+
+const queue = [
+  ["Lo-fi beats to chill to", "Tyler", "3:12 / 8:40", true],
+  ["Daft Punk - Something About Us", "Kaalob", "3:51", false],
+  ["Tame Impala - The Less I Know The Better", "RiMyShrimp", "3:36", false],
+  ["Frank Ocean - Pink + White", "nathan", "3:04", false],
+];
+const tabs = ["YouTube", "All", "News", "Sports", "Movies", "Music"];
+const picker = `<div class="modal tv-picker" role="dialog" style="width:560px"><header class="modal-head"><h2>TV channels</h2><button class="icon-btn">✕</button></header>
+  <div class="tv-picker-top"><div class="tv-picker-tabs" role="tablist">${tabs.map((t, i) => `<button role="tab" aria-selected="${i === 0}">${t}</button>`).join("")}</div></div>
+  <div class="yt-add"><input class="emoji-search" placeholder="Paste a YouTube link (a video or a playlist)" value="https://youtu.be/dQw4w9WgXcQ" /><button class="btn">Add to queue</button><button class="btn primary">Play now</button></div>
+  <div class="tv-picker-list">
+    ${queue.map((q, i) => `<div class="yt-q-row ${q[3] ? "now" : ""}"><span class="yt-q-num">${q[3] ? "▶" : i}</span><span class="yt-thumb"></span><span class="yt-q-text"><b>${q[0]}</b><small>${q[3] ? "Playing now · " : ""}added by ${q[1]} · ${q[2]}</small></span>${q[3] ? `<button class="btn">Skip</button>` : `<button class="yt-x" title="Take it off the queue">✕</button>`}</div>`).join("")}
+  </div>
+  <p class="tv-picker-note" style="margin:8px 0 0;padding:0;text-align:left">Everyone in this videochat hears the same song at the same moment. Anyone can add, skip, pause or jump.</p>
+</div>`;
+
+const sideTv = `<div class="side-tv"><div class="side-tv-screen"><div class="yt-fake"><span>▶ YOUTUBE VIDEO</span></div><span class="side-tv-name" style="opacity:1">▶ Lo-fi beats to chill to</span></div></div>
+  <div class="yt-bar">
+    <div class="yt-controls"><button class="icon-btn" title="Pause for everyone">⏸</button><button class="icon-btn" title="Skip for everyone">⏭</button><span class="yt-time">3:12</span><span class="yt-seek" title="Jump for everyone"><i></i></span><span class="yt-time">8:40</span><button class="icon-btn" title="Your own volume">🔊</button></div>
+    <div class="yt-next">UP NEXT <b>Daft Punk - Something About Us</b> +2 <button class="btn" style="height:24px;padding:0 8px;font-size:11px">Queue</button></div>
+    <div class="yt-who">Tyler put this on · Kaalob paused it 2 min ago</div>
+  </div>`;
+const sidebar = (extra = "") => `<aside class="side-chat" style="width:360px;display:flex;flex-direction:column">
+  <header class="side-chat-head" style="height:52px;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid var(--line);font:600 14px var(--mono)">TV &amp; Chat</header>
+  ${sideTv}${extra}<div class="pv-chat">… people online and the chat stay below, as now …</div></aside>`;
+
+const screens = {
+  A: { label: "A · Click the TV: a new YouTube tab. Paste a link, then Play now or Add to queue. The shared queue is below.", html: `<div class="pv-stage"><div class="pv-call">videochat</div>${sidebar()}</div><div class="pv-dim">${picker}</div>` },
+  B: { label: "B · The TV & Chat sidebar while YouTube plays: same song for everyone in the videochat, controls under the TV", html: `<div class="pv-stage"><div class="pv-call">videochat</div>${sidebar()}</div>` },
+};
+const show = (k) => {
+  document.body.innerHTML = `${screens[k].html}<div class="pv-switch">${Object.keys(screens).map(x => `<button class="btn" data-k="${x}" aria-pressed="${x === k}">${x}</button>`).join("")}</div><div class="pv-label">${screens[k].label}</div>`;
+  document.querySelectorAll(".pv-switch .btn").forEach(b => b.onclick = () => show(b.dataset.k));
+};
+show(new URLSearchParams(location.search).get("s") || "A");
+</script></body></html>
