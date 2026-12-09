@@ -25,6 +25,7 @@ import { FEATURED_PICTURE, callLook, setCallLook } from "../data/callLook";
 import { setCallFaces } from "../data/callFaces";
 import { userPrefs } from "../data/prefs";
 import { setTvObs, setTvObsBusy, setTvObsCall, setTvShared, tvObsAsk, tvSharedAsk } from "../data/tvObs";
+import { type YtState, setYtShared, ytApply, ytAsk, ytParse } from "../data/youtube";
 import { audit } from "../data/audit";
 import { SPECTATE_ATTR, canRemoveFromCall, joinAsSpectator, livingRoomTvBottom, livingRoomTvRight, setCallWatchers, setInCall, setJoinAsSpectator, setStreamingIn, setWatchRequest, watchRequest } from "../data/where";
 import { auth } from "../firebase";
@@ -1071,6 +1072,45 @@ export function VoiceRoom(props: {
     ),
   );
   onCleanup(() => setTvShared(undefined));
+
+  // ---- YouTube on the sidebar TV (Kaalob 2026-12-09, data/youtube.ts) -------
+  // The same way as the TV's channel: everyone carries the newest state in
+  // their "dh-yt" attribute; the newest one is what every TV plays.
+  const YT_ATTR = "dh-yt";
+  let ytNewest: YtState | undefined;
+  createEffect(() => {
+    version();
+    const current = room();
+    if (!current || props.viewOnly) return;
+    let newest: YtState | undefined;
+    for (const p of [current.localParticipant, ...current.remoteParticipants.values()]) {
+      const s = ytParse(p.attributes[YT_ATTR]);
+      if (s && (!newest || s.at > newest.at)) newest = s;
+    }
+    if (ytNewest && (!newest || ytNewest.at > newest.at)) newest = ytNewest; // yours, still on its way
+    ytNewest = newest;
+    setYtShared(newest ? { channelKey: `${props.serverId}/${props.channel.id}`, ...newest } : undefined);
+    if (newest && ytParse(current.localParticipant.attributes[YT_ATTR])?.at !== newest.at) {
+      void current.localParticipant.setAttributes({ [YT_ATTR]: JSON.stringify(newest) }).catch(() => {});
+    }
+  });
+  createEffect(
+    on(
+      ytAsk,
+      (ask) => {
+        const me = room()?.localParticipant;
+        if (!ask || !me || props.viewOnly || ask.channelKey !== `${props.serverId}/${props.channel.id}`) return;
+        const next = ytApply(ytNewest, ask.action, props.uid, Math.max(Date.now(), (ytNewest?.at ?? 0) + 1));
+        if (!next) return;
+        // shown at once here; everyone else gets it from the attribute
+        ytNewest = next;
+        setYtShared({ channelKey: ask.channelKey, ...next });
+        void me.setAttributes({ [YT_ATTR]: JSON.stringify(next) }).catch(() => setError("YouTube could not be changed for everyone. Try again."));
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => setYtShared(undefined));
 
   // ---- OBS on the sidebar TV (Kaalob) --------------------------------------
   // The TV's OBS button (SideTv) asks; this call publishes your OBS for

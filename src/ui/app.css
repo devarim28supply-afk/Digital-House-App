@@ -4918,3 +4918,31 @@ body.side-tv-window {
   min-height: 48px;
   padding: 0 22px;
 }
+
+/* ---- YouTube on the sidebar TV (Kaalob 2026-12-09, youtube-preview.html) ---- */
+.side-tv-yt, .side-tv-yt-host { position: absolute; inset: 0; display: block; }
+/* the screen is a button (a click opens the list): the player takes no clicks */
+.side-tv-yt-host, .side-tv-yt-host iframe { width: 100%; height: 100%; pointer-events: none; border: 0; }
+.yt-bar { margin: 0 10px 6px; display: grid; gap: 6px; }
+.yt-controls { display: flex; align-items: center; gap: 6px; }
+.yt-controls .icon-btn { width: 30px; height: 30px; flex: none; border: 1px solid var(--line-2); border-radius: 6px; }
+.yt-time { font: 11px var(--mono); color: var(--muted, #999); flex: none; }
+.yt-seek { flex: 1; height: 6px; border-radius: 4px; background: var(--line-2); position: relative; cursor: pointer; }
+.yt-seek i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--green); }
+.yt-next { display: flex; align-items: center; gap: 8px; font: 11px var(--mono); color: var(--muted, #999); }
+.yt-next b { color: var(--text); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-next .yt-queue-btn { height: 24px; padding: 0 8px; font-size: 11px; }
+.yt-who { font: 11px var(--mono); color: var(--muted, #999); }
+.yt-tab { display: grid; gap: 8px; }
+.yt-add { display: flex; gap: 8px; margin-top: 10px; }
+.yt-add input { flex: 1; min-width: 0; }
+.yt-tab-note { margin: 0; color: var(--muted, #999); font-size: 12px; }
+.yt-q-row { display: grid; grid-template-columns: 22px 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; }
+.yt-q-row.now { background: rgba(var(--green-rgb), .08); border-color: rgba(var(--green-rgb), .35); }
+.yt-q-num { font: 12px var(--mono); color: var(--muted, #888); text-align: center; }
+.yt-thumb { width: 64px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; background: var(--panel-2); }
+.yt-q-text { min-width: 0; display: grid; gap: 2px; }
+.yt-q-text b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yt-q-text small { font: 11px var(--mono); color: var(--muted, #888); }
+.yt-x { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: none; color: var(--muted, #aaa); cursor: pointer; }
+@media (max-width: 520px) { .yt-add { flex-wrap: wrap; } .yt-add input { flex-basis: 100%; } }

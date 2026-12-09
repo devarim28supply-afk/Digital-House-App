@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>cozycave YouTube</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,#p iframe{width:100%;height:100%;border:0;display:block}#list{position:fixed;left:-9999px;top:0;width:200px;height:120px}</style>
+</head>
+<body>
+<div id="p"></div><div id="list"><div id="li"></div></div>
+<script>
+/*
+ * The desktop app's YouTube player (Darkwood-Node-Flutter lib/ui/side_tv.dart).
+ * The app shows this page in a WebView2 and drives it with messages; YouTube
+ * needs a real web address to play embedded videos, so it lives here.
+ * In:  {cmd:"load", id, pos, paused} {cmd:"play"} {cmd:"pause"} {cmd:"seek", pos}
+ *      {cmd:"mute", on} {cmd:"cc", on} {cmd:"playlist", list}
+ * Out: {type:"ready"} {type:"tick", pos, dur, state} {type:"ended", id}
+ *      {type:"error", id} {type:"playlist", ids}
+ */
+const send = (m) => window.chrome?.webview?.postMessage(m);
+let player, loaded = "";
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player("p", {
+    width: "100%", height: "100%",
+    playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, rel: 0, fs: 0, iv_load_policy: 3 },
+    events: {
+      onReady: () => send({ type: "ready" }),
+      onStateChange: (e) => { if (e.data === 0 && loaded) send({ type: "ended", id: loaded }); },
+      onError: () => send({ type: "error", id: loaded }),
+    },
+  });
+  setInterval(() => {
+    if (!player?.getPlayerState) return;
+    send({ type: "tick", pos: player.getCurrentTime() || 0, dur: player.getDuration() || 0, state: player.getPlayerState() });
+  }, 1000);
+};
+function readList(list) {
+  const done = (ids) => send({ type: "playlist", ids: (ids || []).slice(0, 50) });
+  const stop = setTimeout(() => done([]), 10000);
+  const p = new YT.Player("li", { width: "200", height: "120", playerVars: { listType: "playlist", list, autoplay: 0 },
+    events: {
+      onReady: () => { let tries = 0; const t = setInterval(() => { const ids = p.getPlaylist?.() || []; if (ids.length || ++tries > 20) { clearInterval(t); clearTimeout(stop); done(ids); p.destroy(); document.getElementById("list").innerHTML = '<div id="li"></div>'; } }, 250); },
+      onError: () => { clearTimeout(stop); done([]); },
+    } });
+}
+window.chrome?.webview?.addEventListener("message", (e) => {
+  const m = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+  if (!m || !player?.loadVideoById) { if (m?.cmd === "playlist" && window.YT?.Player) readList(m.list); return; }
+  switch (m.cmd) {
+    case "load": loaded = m.id; if (m.paused) player.cueVideoById(m.id, m.pos || 0); else player.loadVideoById(m.id, m.pos || 0); break;
+    case "play": player.playVideo(); break;
+    case "pause": player.pauseVideo(); break;
+    case "seek": player.seekTo(m.pos || 0, true); break;
+    case "mute": if (m.on) player.mute(); else player.unMute(); break;
+    case "cc": try { if (m.on) { player.loadModule("captions"); player.setOption("captions", "track", { languageCode: "en" }); } else player.unloadModule("captions"); } catch {} break;
+    case "playlist": readList(m.list); break;
+  }
+});
+const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.append(s);
+</script>
+</body></html>
