@@ -55,3 +55,17 @@ export function whereNow() {
   if (call) return `Videochat · ${call}`;
   return "";
 }
+
+/**
+ * Spectate (Kaalob 2026-12-09): joining a videochat asks "Join videochat" or
+ * "Spectate". The Shell sets `joinAsSpectator` before the call starts; the
+ * call reads it when it asks for its pass and clears it on "Switch to
+ * videochat". The call writes who is watching (`callWatchers`, uids, you
+ * included) so the Shell's top bar can show their faces, centered.
+ */
+const [joinAsSpectator, setJoinAsSpectator] = createSignal(false);
+export { joinAsSpectator, setJoinAsSpectator };
+const [callWatchers, setCallWatchers] = createSignal<string[]>([]);
+export { callWatchers, setCallWatchers };
+/** The participant attribute a spectator carries (set in their pass, removed on Switch to videochat). */
+export const SPECTATE_ATTR = "spectate";

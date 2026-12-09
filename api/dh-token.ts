@@ -82,7 +82,7 @@ function base64url(input: Buffer | string) {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-export function signPass(apiKey: string, apiSecret: string, identity: string, name: string, room: string, watchOnly = false) {
+export function signPass(apiKey: string, apiSecret: string, identity: string, name: string, room: string, watchOnly = false, attributes?: Record<string, string>) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const payload = base64url(
@@ -92,6 +92,8 @@ export function signPass(apiKey: string, apiSecret: string, identity: string, na
       name,
       nbf: now - 10,
       exp: now + PASS_SECONDS,
+      // a spectator joins already marked (src/data/where.ts SPECTATE_ATTR), so no tile ever shows for them
+      ...(attributes ? { attributes } : {}),
       video: watchOnly
         ? { room, roomJoin: true, hidden: true, canPublish: false, canSubscribe: true, canPublishData: false }
         : // canUpdateOwnMetadata: a person's attributes say which desk they hold (src/data/seats.ts)
@@ -249,6 +251,9 @@ function issue(
       name,
       room,
       wall || Boolean(peekTag),
+      // Spectate: watching the videochat. Still a normal pass (chat, emoji
+      // reactions, and Switch to videochat with no reconnect).
+      body.spectate === true && !wall && !peekTag ? { spectate: "1" } : undefined,
     ),
     room,
   });

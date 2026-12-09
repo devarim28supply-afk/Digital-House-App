@@ -26,7 +26,7 @@ import { setCallFaces } from "../data/callFaces";
 import { userPrefs } from "../data/prefs";
 import { setTvObs, setTvObsBusy, setTvObsCall, setTvShared, tvObsAsk, tvSharedAsk } from "../data/tvObs";
 import { audit } from "../data/audit";
-import { canRemoveFromCall, livingRoomTvBottom, livingRoomTvRight, setInCall, setStreamingIn, setWatchRequest, watchRequest } from "../data/where";
+import { SPECTATE_ATTR, canRemoveFromCall, joinAsSpectator, livingRoomTvBottom, livingRoomTvRight, setCallWatchers, setInCall, setJoinAsSpectator, setStreamingIn, setWatchRequest, watchRequest } from "../data/where";
 import { auth } from "../firebase";
 import { Modal } from "./Modal";
 import { GoLiveDialog, type GoLivePick, goLiveBitrate, goLiveSize } from "./GoLive";
@@ -65,13 +65,13 @@ const NO_REJOIN = new Set<DisconnectReason>([
 ]);
 
 /** A pass for this channel's LiveKit room, checked against Firestore. */
-export async function fetchPass(serverId: string, channelId: string, wall = false) {
+export async function fetchPass(serverId: string, channelId: string, wall = false, spectate = false) {
   const idToken = await auth.currentUser?.getIdToken();
   if (!idToken) throw new Error("Log in first.");
   const res = await fetch("/api/dh-token", {
     method: "POST",
     headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ serverId, channelId, wall }),
+    body: JSON.stringify({ serverId, channelId, wall, ...(spectate ? { spectate: true } : {}) }),
   });
   const body = (await res.json().catch(() => ({}))) as { url?: string; token?: string; error?: string };
   if (!res.ok || !body.url || !body.token) throw new Error(body.error || "Could not join the call.");
@@ -489,6 +489,13 @@ export function VoiceRoom(props: {
   // people in the room who are not in the call: their own tiles
   const loneRoomFaces = () => [...roomFaces().entries()].filter(([face]) => !callNames().has(baseName(face)));
   const [joining, setJoining] = createSignal(false);
+  /** Spectate: you watch, no tile, no mic or camera; your face shows in the top bar (where.ts) */
+  const [watching, setWatching] = createSignal(!props.viewOnly && joinAsSpectator());
+  /** a spectator: marked in their pass, or you while you watch */
+  const isWatcher = (p: Participant) => (p.isLocal && !props.viewOnly ? watching() : p.attributes[SPECTATE_ATTR] === "1");
+  /** "Name is watching", for a few seconds */
+  const [watchToast, setWatchToast] = createSignal<{ uid: string; name: string } | undefined>();
+  let watchToastTimer = 0;
   /** what the call is doing when it is not simply fine: shown as a chip in words and colour */
   const [conn, setConn] = createSignal<"" | "connecting" | "reconnecting" | "weak">("");
   /** the browser (iPhone Safari) is holding call sound back until a tap */
@@ -561,7 +568,8 @@ export function VoiceRoom(props: {
   createEffect(() => props.onRoom?.(room()));
   createEffect(() => {
     const current = room();
-    if (current && !props.viewOnly) onCleanup(bindCallControls(current));
+    // a spectator's mic stays off: the sidebar's mic button is not tied to this call while watching
+    if (current && !props.viewOnly && !watching()) onCleanup(bindCallControls(current));
   });
   // On a phone the call's buttons (header and control row) slide away when nobody touches the screen for
   // 5 seconds, and slide back in on any touch. The CSS only acts when the phone is held sideways.
@@ -769,7 +777,7 @@ export function VoiceRoom(props: {
     if (!resume) setConn("connecting");
     const gen = joinGen;
     try {
-      const pass = await fetchPass(props.serverId, props.channel.id, Boolean(props.viewOnly));
+      const pass = await fetchPass(props.serverId, props.channel.id, Boolean(props.viewOnly), watching());
       // LiveKit pauses a video it cannot see attached on the page, and the
       // picture goes black. The wall (viewOnly) is a page turned in 3D space.
       // H.264 for everything we send: Chrome hands it to the graphics card's own
@@ -1899,6 +1907,7 @@ export function VoiceRoom(props: {
   }
 
   async function toggleCam() {
+    if (watching()) return;
     const me = room()?.localParticipant;
     if (!me) return;
     setError("");
@@ -2121,6 +2130,7 @@ export function VoiceRoom(props: {
   }
 
   async function toggle(kind: "mic" | "cam" | "screen") {
+    if (watching()) return;
     if (kind === "cam") return toggleCam();
     const me = room()?.localParticipant;
     if (!me) return;
@@ -2144,6 +2154,8 @@ export function VoiceRoom(props: {
     const screens: TileInfo[] = [];
     const cams: TileInfo[] = [];
     for (const p of people) {
+      // spectators have no tile (their face is in the top bar)
+      if (isWatcher(p)) continue;
       for (const pub of p.trackPublications.values()) {
         if (pub.trackName === STREAM || pub.trackName === STREAM_AUDIO || pub.trackName === STREAM_CAM) continue;
         const second = pub.trackName === SECOND_SCREEN;
@@ -2163,6 +2175,51 @@ export function VoiceRoom(props: {
     };
     return [...usual].sort((a, b) => place(a) - place(b));
   });
+  // Spectate: who is watching (you first), for the Shell's top bar
+  createEffect(() => {
+    if (props.viewOnly) return;
+    version();
+    const current = room();
+    if (!current) {
+      setCallWatchers([]);
+      return;
+    }
+    const who = [current.localParticipant, ...current.remoteParticipants.values()].filter(isWatcher).map((p) => p.identity);
+    setCallWatchers(who);
+  });
+  onCleanup(() => {
+    if (props.viewOnly) return;
+    setCallWatchers([]);
+    window.clearTimeout(watchToastTimer);
+  });
+  // "Name is watching" when a spectator comes in
+  createEffect(() => {
+    const current = room();
+    if (!current || props.viewOnly) return;
+    const onJoin = (p: Participant) => {
+      if (p.attributes[SPECTATE_ATTR] !== "1") return;
+      setWatchToast({ uid: p.identity, name: nameOf(p) });
+      window.clearTimeout(watchToastTimer);
+      watchToastTimer = window.setTimeout(() => setWatchToast(undefined), 4000);
+    };
+    current.on(RoomEvent.ParticipantConnected, onJoin);
+    onCleanup(() => current.off(RoomEvent.ParticipantConnected, onJoin));
+  });
+  /** Switch to videochat: drop the mark, get a tile; same connection, nothing reconnects */
+  async function stopWatching() {
+    const me = room()?.localParticipant;
+    if (!me || !watching()) return;
+    try {
+      await me.setAttributes({ [SPECTATE_ATTR]: "" });
+    } catch {
+      setError("Could not switch to the videochat. Try again.");
+      return;
+    }
+    setJoinAsSpectator(false);
+    setWatching(false);
+    bump();
+  }
+
   // Drag a tile onto another one and the two switch places (as in the desktop app). Only on your
   // own screen, for this call.
   const [tileOrder, setTileOrder] = createSignal<string[]>([]);
@@ -3174,6 +3231,17 @@ export function VoiceRoom(props: {
             </div>
           </div>
         </Show>
+        <Show when={watchToast()}>
+          {(t) => (
+            <div class="watch-toast" role="status" aria-live="polite">
+              <span class="avatar" style={faceStyle(props.profiles.get(t().uid))}>{faceText(props.profiles.get(t().uid), t().name)}</span>
+              {t().name} is watching
+            </div>
+          )}
+        </Show>
+        <Show when={watching() && !props.viewOnly}>
+          <p class="watch-note">You are watching. Your camera and mic are off. Chat and reactions still work.</p>
+        </Show>
         <div class="dock" classList={{ hidden: Boolean(props.viewOnly) }}>
           {/* Lock mode, as in the desktop app: the sidebars stop sliding in from the edges; click again to let them */}
           <Show when={!layout().phone && !props.viewOnly}>
@@ -3195,6 +3263,13 @@ export function VoiceRoom(props: {
               <span class="dock-full">{sidebarsLocked() ? "Locked" : "Lock"}</span>
             </button>
           </Show>
+          {/* Spectate: no mic, camera or share; one button turns you into a full member */}
+          <Show when={watching()}>
+            <button type="button" class="dock-btn watch-switch" onClick={() => void stopWatching()}>
+              Switch to videochat
+            </button>
+          </Show>
+          <Show when={!watching()}>
           {/* mic and camera: an icon, not words (Kaalob). The words are the tooltip. */}
           <button type="button" class="dock-btn icon-only onoff" aria-pressed={micOn()} title={micOn() ? "Mic on" : "Mic off"} aria-label={micOn() ? "Mic on" : "Mic off"} onClick={() => void toggle("mic")}>
             <DockFace kind={micOn() ? "mic" : "mic-off"} word={micOn() ? "Mic" : "Muted"} full={micOn() ? "Mic on" : "Mic off"} />
@@ -3310,6 +3385,7 @@ export function VoiceRoom(props: {
               </div>
             </Show>
           </div>
+          </Show>
           </Show>
           <Show when={roomCamTrack() && roomViewHidden() && !props.noRoomViewTile && !layout().phone}>
             <button type="button" class="dock-btn" onClick={() => hideRoomView(false)}>
