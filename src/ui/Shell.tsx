@@ -198,7 +198,11 @@ function pictureStyle(profile: Profile | undefined, field: "banner" | "backgroun
  * server's channels next to them, the channel in the middle, and who is in
  * the server on the right. On a phone the two left columns slide in.
  */
-export function Shell(props: { uid: string; admin: boolean; staff?: boolean; developer?: boolean; name: string; username: string; onLogout: () => void }) {
+/**
+ * guestServerId: a guest who came in through a guest link (data/guests.ts). They see only that server, and
+ * nothing that needs an account: no DMs, Find / New / Join a server, notifications or feedback.
+ */
+export function Shell(props: { uid: string; admin: boolean; staff?: boolean; developer?: boolean; name: string; username: string; guestServerId?: string; onLogout: () => void }) {
   const [servers, setServers] = createSignal<Server[]>([]);
   const [profiles, setProfiles] = createSignal(new Map<string, Profile>());
   const [presence, setPresence] = createSignal(new Map<string, Presence>());
@@ -384,7 +388,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
     createEffect(() => me.setStreaming(streamingIn() ?? null));
     const stops = [
       me.stop,
-      watchServers(props.uid, setServers),
+      watchServers(props.uid, (list) => setServers(props.guestServerId ? list.filter((x) => x.id === props.guestServerId) : list)),
       watchProfiles(setProfiles),
       watchPresence(setPresence),
     ];
@@ -948,6 +952,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         <div class="left-edge" aria-hidden="true" onMouseEnter={e => { if (leftHover() || e.clientY >= window.innerHeight * 0.28 && e.clientY <= window.innerHeight * 0.80) enterLeft(); }} onMouseLeave={leaveLeft} />
       </Show>
       <nav class="rail" aria-label="Servers" onMouseEnter={e => { if (leftHover() || e.clientY >= window.innerHeight * 0.28 && e.clientY <= window.innerHeight * 0.80) enterLeft(); }} onMouseLeave={leaveLeft}>
+        <Show when={!props.guestServerId}>
         <button
           type="button"
           class="rail-server rail-dm"
@@ -961,6 +966,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
             <span class="rail-badge">{unreadDms()}</span>
           </Show>
         </button>
+        </Show>
         <For each={realServers()}>
           {(s) => (
             <button
@@ -982,6 +988,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
             </button>
           )}
         </For>
+        <Show when={!props.guestServerId}>
         <button type="button" class="rail-add" title="Find a server" aria-label="Find a server" onClick={() => setModal("find")}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="10.5" cy="10.5" r="6.5" />
@@ -994,6 +1001,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
         <button type="button" class="rail-add" title="Join with an invite code" aria-label="Join with an invite code" onClick={() => setModal("join")}>
           #
         </button>
+        </Show>
       </nav>
 
       {/* ---- channels ---- */}
@@ -1336,7 +1344,9 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
             </button>
           </Show>
           <CallPopup calls={incomingCalls()} onAnswer={answerCall} onDecline={(c) => setDismissedCalls((prev) => new Set(prev).add(c.key))} />
+          <Show when={!props.guestServerId}>
           <Notifications uid={props.uid} staff={props.staff} unreadInbox={unreadDms()} latestInboxAt={Math.max(0,...dms().filter(d => dmUnread(d.id)).map(d => latest().get(d.id)?.at ?? 0))} onOpen={() => openFeedback()} onItems={setNotificationItems} onError={setNotificationError} />
+          </Show>
           {/* stats, approvals, who's online, servers, oversight, feedback, activity and the audit log in one place (staff only) */}
           <Show when={props.staff}>
             <button class="btn" type="button" title="Staff dashboard" onClick={() => openDashboard()}>
@@ -1605,7 +1615,7 @@ export function Shell(props: { uid: string; admin: boolean; staff?: boolean; dev
             name={nameOf(c().uid)}
             online={isOnline(c().uid)}
             onEdit={c().uid === props.uid ? () => { setCard(undefined); setCustomizeOpen(true); } : undefined}
-            onMessage={c().uid !== props.uid ? () => void startDm(c().uid) : undefined}
+            onMessage={c().uid !== props.uid && !props.guestServerId && !profiles().get(c().uid)?.guest ? () => void startDm(c().uid) : undefined}
             where={whereOf(c().uid)}
             note={noteOf(c().uid)}
             game={gameOf(c().uid)}

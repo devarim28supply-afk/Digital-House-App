@@ -35,6 +35,7 @@ import { DeveloperBadge } from "./DeveloperBadge";
 import { emojiNameFrom } from "./Emoji";
 import { JoinRequestList } from "./JoinRequests";
 import { Modal } from "./Modal";
+import { GuestLinkField } from "./GuestLinkField";
 import { InviteCodeField, faceStyle, faceText, initials } from "./Shell";
 import "./settings.css";
 
@@ -720,6 +721,7 @@ export function ServerSettings(props: {
                   </div>
                 </Row>
               </Show>
+              <GuestLinkField server={props.server} />
             </Match>
 
             <Match when={page() === "access"}>

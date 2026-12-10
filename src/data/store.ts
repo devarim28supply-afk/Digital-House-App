@@ -50,6 +50,8 @@ function logged<T>(work: Promise<T>, action: AuditAction, info: { serverId?: str
  */
 
 export type Profile = {
+  /** came in through a guest link (data/guests.ts): no account, no DMs */
+  guest?: boolean;
   uid: string;
   name: string;
   username: string;

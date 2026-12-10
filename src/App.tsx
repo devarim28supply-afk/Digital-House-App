@@ -2,7 +2,9 @@ import { Match, Switch, createEffect, createSignal, onCleanup } from "solid-js";
 
 import { DhGate } from "./auth/DhGate";
 import { FaceOffer } from "./auth/FaceOffer";
+import { GuestGate } from "./auth/GuestGate";
 import { Login } from "./auth/Login";
+import { guestCodeFromUrl, leaveAsGuest } from "./data/guests";
 import { type AccessState, access } from "./firebase";
 import { Shell } from "./ui/Shell";
 import { WallView } from "./ui/WallView";
@@ -11,6 +13,9 @@ const params = new URLSearchParams(location.search);
 // ?wall=living: the Living Room tile's video chat on the 3D room's wall
 const WALL_ROOMS: Record<string, string> = { living: "gestr-living" };
 const wallRoom = WALL_ROOMS[params.get("wall") ?? ""];
+
+// ?guest=<code>: a guest link (data/guests.ts), no account
+const guestCode = guestCodeFromUrl();
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const PHONE = matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
@@ -63,6 +68,14 @@ export function App() {
             <FaceOffer />
           </>
         )}
+      </Match>
+      {/* a guest link: an anonymous login (never a member record), or nobody signed in yet with a guest code */}
+      <Match when={(state().status === "unregistered" && access.auth.currentUser?.isAnonymous) || (state().status === "guest" && guestCode)}>
+        <GuestGate code={guestCode}>
+          {(guest) => (
+            <Shell uid={guest.uid} admin={false} staff={false} developer={false} name={guest.name} username="" guestServerId={guest.serverId} onLogout={() => void leaveAsGuest().then(() => location.assign("/app/"))} />
+          )}
+        </GuestGate>
       </Match>
       <Match when={state().status === "pending"}>
         <Notice title="Waiting for approval" onLogout={logout}>
