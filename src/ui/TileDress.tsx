@@ -1,6 +1,7 @@
 import { For, type JSX, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 
+import { type BlurLevel } from "../data/backgroundBlur";
 import { STREAM_COLOR_ATTR, STREAM_PALETTE, hueHex, hueOf } from "../data/streamColors";
 import "./tile-dress.css";
 
@@ -392,7 +393,17 @@ export type TileDress = {
   onNeighbor: (look: number) => void;
   tilt: number;
   onTilt: (tilt: number, done: boolean) => void;
+  /** background blur on your webcam (undefined: this browser cannot blur) */
+  blur?: BlurLevel;
+  onBlur: (level: BlurLevel) => void;
 };
+
+const BLUR_NAMES: [BlurLevel, string][] = [
+  ["", "Off"],
+  ["light", "Light"],
+  ["medium", "Medium"],
+  ["strong", "Strong"],
+];
 
 /**
  * The gear on your own tile, and its panel. The panel floats over the page
@@ -430,7 +441,7 @@ export function TileDressGear(props: { dress: TileDress }) {
   const stop = (e: Event) => e.stopPropagation();
   return (
     <div class="dress-gear" classList={{ open: Boolean(at()) }} onClick={stop} onDblClick={stop} onPointerDown={stop} onPointerUp={stop}>
-      <button ref={button} type="button" title="My tile: streaming color, curtains and neighbor mode" aria-label="My tile: streaming color, curtains and neighbor mode" aria-haspopup="dialog" aria-expanded={Boolean(at())} onClick={toggle}>
+      <button ref={button} type="button" title="My tile: background blur, streaming color, curtains and neighbor mode" aria-label="My tile: background blur, streaming color, curtains and neighbor mode" aria-haspopup="dialog" aria-expanded={Boolean(at())} onClick={toggle}>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3.2" />
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
@@ -440,6 +451,19 @@ export function TileDressGear(props: { dress: TileDress }) {
         {(where) => (
           <Portal>
             <div ref={panel} class="dress-panel" role="dialog" aria-label="My tile" style={{ top: `${where().top}px`, left: `${where().left}px` }}>
+              {/* background blur on your webcam: everyone sees it blurred */}
+              <Show when={props.dress.blur !== undefined}>
+                <span class="dress-label">Background blur</span>
+                <div class="dress-row">
+                  <For each={BLUR_NAMES}>
+                    {([level, name]) => (
+                      <button type="button" class="dress-look" classList={{ off: level === "" }} title={level ? `${name} blur behind you` : "No blur"} aria-pressed={props.dress.blur === level} onClick={() => props.dress.onBlur(level)}>
+                        {name}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
               <span class="dress-label">Streaming color</span>
               <div class="dress-row stream-row">
                 <button type="button" class="dress-look auto" title="A color nobody else streaming has" aria-pressed={!props.dress.streamColor} onClick={() => props.dress.onStreamColor("", true)}>

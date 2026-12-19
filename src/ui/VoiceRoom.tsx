@@ -8,6 +8,7 @@ import {
   DisconnectReason,
   type LocalParticipant,
   type LocalTrackPublication,
+  type LocalVideoTrack,
   type Participant,
   type RemoteTrack,
   Room,
@@ -51,6 +52,7 @@ import { cameraOffStyle, faceStyle, faceText } from "./Shell";
 import { type PipSpot, type ShareView, broadcastPlan, deskPlan, livingPhonePlan, livingSidePlan, phonePlan, phoneSharePlaces, pipSpotAt, shareSwipeTarget } from "./phoneCallLayout";
 import { LivingRoomBroadcast } from "./LivingRoomBroadcast";
 import { REACT_TOPIC, type ReactBoard, ReactionLayer, createReactBoard, packReaction, unpackReaction } from "./Reactions";
+import { type BlurLevel, applyBlur, blurSupported, keepBlur, keptBlur } from "../data/backgroundBlur";
 import { STREAM_COLOR_ATTR, STREAM_COLOR_KEY, STREAM_PALETTE, streamColors, streamHex } from "../data/streamColors";
 import "./call-status.css";
 import "./call-look.css";
@@ -1621,8 +1623,26 @@ export function VoiceRoom(props: {
       /* private window: the color is for this call only */
     }
   }
+  // Background blur on your webcam (data/backgroundBlur.ts): kept for your next call. Put on the
+  // camera track whenever it is there, so a camera turned off and on again stays blurred.
+  const canBlur = blurSupported();
+  const [myBlur, setMyBlur] = createSignal<BlurLevel>(canBlur ? keptBlur() : "");
+  function pickBlur(level: BlurLevel) {
+    setMyBlur(level);
+    keepBlur(level);
+  }
+  createEffect(() => {
+    version();
+    const level = myBlur();
+    const current = room();
+    if (!current || props.viewOnly || !canBlur) return;
+    const track = current.localParticipant.getTrackPublication(Track.Source.Camera)?.track as LocalVideoTrack | undefined;
+    void applyBlur(track, level);
+  });
   /** the gear on your own tile */
   const myDress = (): TileDress => ({
+    blur: canBlur ? myBlur() : undefined,
+    onBlur: pickBlur,
     streamColor: myStreamColor(),
     streamShown: streamHex(myStreamColor()) ?? streamGlow().get(room()?.localParticipant.identity ?? "") ?? STREAM_PALETTE[0],
     onStreamColor: pickStreamColor,
