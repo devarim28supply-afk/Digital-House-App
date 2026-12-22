@@ -6,6 +6,7 @@ import { GuestGate } from "./auth/GuestGate";
 import { Login } from "./auth/Login";
 import { guestCodeFromUrl, leaveAsGuest } from "./data/guests";
 import { type AccessState, access } from "./firebase";
+import { ChristmasLights } from "./ui/ChristmasLights";
 import { Shell } from "./ui/Shell";
 import { WallView } from "./ui/WallView";
 
@@ -41,6 +42,8 @@ export function App() {
   const logout = () => void access.logout();
 
   return (
+    <>
+    <ChristmasLights />
     <Switch>
       <Match when={!settled()}>{null}</Match>
       <Match when={Boolean(wallRoom) && state().status === "approved" && state().user}>
@@ -133,6 +136,7 @@ export function App() {
         <Login />
       </Match>
     </Switch>
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ import { faceStyle, faceText } from "./Shell";
 import "./accessibility.css";
 import "./settings.css";
 import "./call-look.css";
+import { setXmasLights, xmasLights } from "../data/xmasLights";
 
 /**
  * Settings (Kaalob: neat and clean, in the style of Discord's, with
@@ -383,6 +384,18 @@ export function Settings(props: {
                     )}
                   </For>
                 </div>
+              </Row>
+              <Row label="Christmas lights" hint="Tiny colored lights around the edge of your screen. Only you see them, in this browser. Clicks go through them.">
+                <Pick
+                  value={xmasLights()}
+                  options={[
+                    { value: "off", label: "Off" },
+                    { value: "twinkle", label: "Twinkle" },
+                    { value: "chase", label: "Chase" },
+                    { value: "steady", label: "Steady" },
+                  ]}
+                  onPick={setXmasLights}
+                />
               </Row>
               <Row label="Videochat background" hint="Behind the tiles in a videochat and, darker, behind the channel name above it. Only you see it, in this browser.">
                 <Pick
